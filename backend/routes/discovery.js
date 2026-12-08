@@ -112,18 +112,19 @@ for (const [path, page] of Object.entries(examPages)) {
         return { name: examPages[href].title, href };
     });
     router.get(path, (req, res) => {
-        const { title, description, paragraphs = [], groups, links = [] } = page;
-        const layout = groups ? {
+        const { title, description, paragraphs = [], groups } = page;
+        const notes = paragraphs.length ? `<section class="practice-panel" aria-labelledby="exam-preparation-notes">
+            <h2 id="exam-preparation-notes">Preparation notes</h2>
+            ${paragraphs.map(text => `<p>${escapeHtml(text)}</p>`).join('')}
+        </section>` : '';
+        renderPage(res, {
+            title, description, path, crumbs, subjectSection: false, indexable: true,
             stylesheet: directoryStylesheet,
             panelClass: 'subject-directory',
             intro: `<header class="subject-hero"><h1>${escapeHtml(title)}</h1>
                 <p class="subject-hero-description">${escapeHtml(description)}</p></header>`,
-            body: renderExamGroups(groups)
-        } : {
-            body: paragraphs.map(text => `<p>${escapeHtml(text)}</p>`).join('') +
-                `<ul>${links.map(([name, href]) => `<li>${link(href, name)}</li>`).join('')}</ul>`
-        };
-        renderPage(res, { title, description, path, crumbs, subjectSection: false, indexable: true, ...layout });
+            body: renderExamGroups(groups) + notes
+        });
     });
 }
 
