@@ -52,6 +52,13 @@
 .practice-header nav { display: flex; flex-wrap: wrap; gap: 10px 22px; }
 .practice-header a, .product-brand { color: inherit; font-weight: 700; text-decoration: none; }
 .product-brand { font-size: 1.2rem; color: inherit; }
+.practice-header .product-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    flex-shrink: 0;
+}
+.practice-header .product-brand img { display: block; flex: none; }
 .practice-crumb { color: var(--practice-muted); margin-bottom: 16px; font-size: .9rem; }
 .product-hero {
     position: relative;
