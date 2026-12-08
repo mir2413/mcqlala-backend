@@ -1,6 +1,6 @@
-const CACHE = 'mcqlala-public-v2';
+const CACHE = 'mcqlala-public-v3';
 const OFFLINE_PAGES = new Set(['/', '/subjects', '/practice/custom-test']);
-const ASSETS = ['/practice.css', '/favicon.svg', '/test-builder.js', '/subject-catalog.js', '/practice-api.js'];
+const ASSETS = ['/practice.css?v=2', '/practice-theme.js?v=1', '/favicon.svg', '/test-builder.js', '/subject-catalog.js', '/practice-api.js'];
 
 self.addEventListener('install', event => {
     event.waitUntil(caches.open(CACHE).then(cache => cache.addAll([...OFFLINE_PAGES, ...ASSETS])).catch(() => {}));
@@ -16,10 +16,12 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
     const request = event.request;
     const url = new URL(request.url);
-    if (url.origin !== self.location.origin || request.method !== 'GET' || url.search) return;
+    if (url.origin !== self.location.origin || request.method !== 'GET') return;
 
     // The allowlist keeps account pages, attempts and all API responses out of the cache.
-    const allowed = request.mode === 'navigate' ? OFFLINE_PAGES.has(url.pathname) : ASSETS.includes(url.pathname);
+    const allowed = request.mode === 'navigate'
+        ? !url.search && OFFLINE_PAGES.has(url.pathname)
+        : ASSETS.includes(url.pathname + url.search);
     if (!allowed) return;
     event.respondWith(fetch(request).then(response => {
         if (response.ok && !response.redirected && !response.headers.get('Cache-Control')?.includes('no-store')) {
