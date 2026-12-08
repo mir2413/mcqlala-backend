@@ -6,6 +6,7 @@ const examPages = require('../config/examPages');
 
 const router = express.Router();
 const origin = 'https://www.mcqlala.in';
+const questionsPerSection = 10;
 
 function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, character => ({
@@ -51,7 +52,7 @@ function link(href, label) {
     return `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
 }
 
-function renderPage(res, { title, description, path, crumbs, body, indexable, script, subjectSection = true }) {
+function renderPage(res, { title, description, path, crumbs, body, indexable, script, stylesheet, panelClass = 'practice-panel', subjectSection = true }) {
     const home = { name: 'Home', href: '/' };
     const subjects = { name: 'Subjects', href: '/subjects' };
     const fullCrumbs = subjectSection ? [home, subjects, ...crumbs] : [home, ...crumbs];
@@ -69,6 +70,7 @@ function renderPage(res, { title, description, path, crumbs, body, indexable, sc
 <meta name="robots" content="${indexable ? 'index' : 'noindex'}, follow">
 <link rel="canonical" href="${origin + path}">
 <script src="/practice-theme.js?v=1"></script><link rel="stylesheet" href="/practice.css?v=2">
+${stylesheet ? `<link rel="stylesheet" href="${stylesheet}">` : ''}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <script type="application/ld+json" nonce="${escapeHtml(res.locals.nonce)}">${schema}</script>
 ${script ? `<script type="module" src="${script}"></script>` : ''}</head>
@@ -77,7 +79,7 @@ ${script ? `<script type="module" src="${script}"></script>` : ''}</head>
 <button class="practice-secondary" type="button" data-practice-theme-toggle hidden>Light mode</button></header>
 <main class="practice-shell"><nav class="practice-crumb" aria-label="Breadcrumb">
 ${fullCrumbs.map(({ name, href }, index) => index === fullCrumbs.length - 1 ? `<span aria-current="page">${escapeHtml(name)}</span>` : link(href, name)).join(' / ')}
-</nav><section class="practice-panel"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p>${body}</section></main></body></html>`);
+</nav><section class="${panelClass}"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p>${body}</section></main></body></html>`);
 }
 
 function notFound(res) {
@@ -182,32 +184,97 @@ router.get('/mcqs/:topic', handle(async (req, res) => {
     res.redirect(301, matches[0].href);
 }));
 
+function sectionUrl(href, section) {
+    return section === 1 ? href : `${href}?section=${section}`;
+}
+
+function renderSections(href, section, sectionCount) {
+    const first = Math.max(1, Math.min(section - 2, sectionCount - 4));
+    const last = Math.min(sectionCount, first + 4);
+    const controls = Array.from({ length: last - first + 1 }, (_, index) => {
+        const number = first + index;
+        return `<a href="${sectionUrl(href, number)}#topic-questions"${number === section ? ' aria-current="page"' : ''}>Section ${number}</a>`;
+    });
+    if (first > 1) controls.unshift(link(`${href}#topic-questions`, 'First'));
+    if (last < sectionCount) controls.push(link(`${sectionUrl(href, sectionCount)}#topic-questions`, 'Last'));
+    return `<nav class="mcq-sections" aria-label="Question sections">${controls.join('')}</nav>`;
+}
+
+function renderQuestion(question, number, href) {
+    const id = String(question._id);
+    const options = question.options || [];
+    const answer = options[question.correctAnswer];
+    const correct = Number.isInteger(question.correctAnswer) && answer ? question.correctAnswer : -1;
+    return `<article class="mcq-card" id="q-${id}" data-correct-option="${correct}">
+        <h2 id="prompt-${id}"><span class="mcq-number">${number}</span><span data-question-text>${escapeHtml(question.question)}</span></h2>
+        <fieldset class="mcq-options" aria-labelledby="prompt-${id}">
+            ${options.map((option, index) => `<label>
+                <span aria-hidden="true" class="mcq-letter">${String.fromCharCode(65 + index)}.</span>
+                <input type="radio" name="answer-${id}" value="${index}">
+                <span>${escapeHtml(option)}</span>
+                <span class="mcq-option-mark" aria-hidden="true"></span>
+            </label>`).join('')}
+        </fieldset>
+        <p class="mcq-feedback" role="status"></p>
+        <div class="mcq-actions">
+            <details class="mcq-solution">
+                <summary class="practice-primary">View answer</summary>
+                <p>${correct >= 0 ? `<strong>Answer</strong> ${escapeHtml(answer)}` : 'Answer unavailable'}</p>
+                ${question.explanation ? `<p>${escapeHtml(question.explanation)}</p>` : ''}
+                ${question.source ? `<p>Source: ${escapeHtml(question.source)}</p>` : ''}
+            </details>
+            <button class="practice-secondary" type="button" data-save-question aria-label="Save question" aria-pressed="false" hidden>Save</button>
+            <a class="practice-secondary" href="${href}?question=${id}#q-${id}">Question link</a>
+        </div>
+    </article>`;
+}
+
 router.get('/mcqs/:subject/:topic', handle(async (req, res) => {
     const subject = (await catalog()).find(item => item.slug === req.params.subject);
     const topic = subject?.topics.find(item => item.slug === req.params.topic);
     if (!topic) return notFound(res);
     const filter = { ...publicQuestions, category: subject.name, topic: topic.name };
-    const preview = await MCQ.find(filter, 'question options correctAnswer explanation source editorialStatus')
-        .sort({ editorialStatus: -1, _id: 1 }).limit(20).lean();
     const rawQuestionId = typeof req.query.question === 'string' ? req.query.question : '';
-    if (/^[a-f\d]{24}$/i.test(rawQuestionId) && !preview.some(question => String(question._id) === rawQuestionId)) {
-        const focused = await MCQ.findOne({ ...filter, _id: rawQuestionId }, 'question options correctAnswer explanation source').lean();
-        if (focused) preview.unshift(focused);
+    if (/^[a-f\d]{24}$/i.test(rawQuestionId)) {
+        const focused = await MCQ.findOne({ ...filter, _id: rawQuestionId }, '_id').lean();
+        if (focused) {
+            const position = await MCQ.countDocuments({ ...filter, _id: { $lt: focused._id } });
+            return res.redirect(302, `${sectionUrl(topic.href, Math.floor(position / questionsPerSection) + 1)}#q-${focused._id}`);
+        }
     }
+    const section = req.query.section === undefined ? 1 : Number(req.query.section);
+    if (req.query.section !== undefined && (typeof req.query.section !== 'string' || !/^[1-9][0-9]*$/.test(req.query.section) || !Number.isSafeInteger(section))) {
+        return res.status(404).type('text').send('Question section not found.');
+    }
+    if (req.query.section === '1') return res.redirect(301, topic.href);
+    const total = await MCQ.countDocuments(filter);
+    const sectionCount = Math.max(1, Math.ceil(total / questionsPerSection));
+    if (section > sectionCount) return res.status(404).type('text').send('Question section not found.');
+    const offset = (section - 1) * questionsPerSection;
+    const [questions, approvedCount] = await Promise.all([
+        MCQ.find(filter, 'question options correctAnswer explanation source').sort({ _id: 1 })
+            .skip(offset).limit(questionsPerSection).lean(),
+        section === 1 ? MCQ.countDocuments({ ...filter, editorialStatus: 'published' }) : 0
+    ]);
     const quiz = `/quiz.html?${new URLSearchParams({ topic: topic.name, category: subject.name })}`;
-    const body = (preview.length ? preview.map(question => `
-        <article id="q-${question._id}">
-            <h2>${escapeHtml(question.question)}</h2>
-            <ol>${(question.options || []).map(option => `<li>${escapeHtml(option)}</li>`).join('')}</ol>
-            <details><summary>Show answer</summary><p>${escapeHtml(question.options?.[question.correctAnswer] || 'Answer unavailable')}</p>
-            ${question.explanation ? `<p>${escapeHtml(question.explanation)}</p>` : ''}
-            ${question.source ? `<p>Source: ${escapeHtml(question.source)}</p>` : ''}</details>
-        </article>`).join('') : '<p>There are no public questions in this topic yet.</p>') +
-        `<div class="practice-actions">${preview.length ? link(quiz, 'Take topic quiz') : ''}${link('/practice/custom-test', 'Build a custom test')}</div>`;
+    const body = `<div data-topic-practice="${topic.href}" id="topic-questions">
+        <details class="mcq-saved" data-saved-questions hidden><summary>Saved questions</summary><ul></ul></details>
+        ${questions.length ? `
+            ${renderSections(topic.href, section, sectionCount)}
+            <p class="mcq-range">Questions ${offset + 1}–${offset + questions.length} of ${total}</p>
+            ${questions.map((question, index) => renderQuestion(question, offset + index + 1, topic.href)).join('')}
+            ${sectionCount > 1 ? `<nav class="mcq-page-links" aria-label="Previous or next section">
+                ${section > 1 ? link(`${sectionUrl(topic.href, section - 1)}#topic-questions`, 'Previous section') : ''}
+                ${section < sectionCount ? link(`${sectionUrl(topic.href, section + 1)}#topic-questions`, 'Next section') : ''}
+            </nav>` : ''}` : '<p>There are no public questions in this topic yet.</p>'}
+    </div><div class="practice-actions">${questions.length ? link(quiz, 'Take topic quiz') : ''}${link('/practice/custom-test', 'Build a custom test')}</div>`;
     renderPage(res, {
         title: `${topic.name} MCQs`, description: `Practice ${topic.name} questions from ${subject.name}.`, path: topic.href,
         crumbs: [{ name: subject.name, href: subject.href }, { name: topic.name, href: topic.href }],
-        indexable: !rawQuestionId && preview.filter(question => question.editorialStatus === 'published').length >= 5,
+        indexable: section === 1 && !rawQuestionId && approvedCount >= 5,
+        panelClass: 'topic-practice',
+        stylesheet: '/topic-practice.css?v=1',
+        script: '/topic-practice.js?v=1',
         body
     });
 }));

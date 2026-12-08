@@ -1,0 +1,133 @@
+.topic-practice {
+    --mcq-control: #192741;
+    --mcq-correct-bg: #102d29;
+    --mcq-correct-ink: #a7f3d0;
+    --mcq-correct-border: #3d9275;
+    --mcq-incorrect-bg: #321e2e;
+    --mcq-incorrect-ink: #fecdd3;
+    --mcq-incorrect-border: #a85b6b;
+    max-width: 920px;
+}
+:root[data-mcqlala-theme="light"] .topic-practice {
+    --mcq-control: #eef2ff;
+    --mcq-correct-bg: #edf8f2;
+    --mcq-correct-ink: #14532d;
+    --mcq-correct-border: #86bba2;
+    --mcq-incorrect-bg: #fef1f3;
+    --mcq-incorrect-ink: #9f1239;
+    --mcq-incorrect-border: #d895a4;
+}
+.topic-practice h1 { font-size: clamp(1.85rem, 5vw, 3rem); }
+.mcq-sections, .mcq-page-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.mcq-sections {
+    padding: 9px;
+    background: var(--mcq-control);
+    border: 1px solid var(--practice-border);
+    border-radius: 14px;
+}
+.topic-practice :is(.mcq-sections, .mcq-page-links) a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 1px solid var(--practice-border);
+    border-radius: 9px;
+    background: var(--practice-panel);
+    color: var(--practice-ink);
+    font-size: .875rem;
+    font-weight: 700;
+    text-decoration: none;
+}
+.topic-practice :is(.mcq-sections, .mcq-page-links) a:hover { text-decoration: underline; }
+.topic-practice .mcq-sections [aria-current="page"] {
+    background: var(--practice-indigo);
+    color: white;
+    border-color: transparent;
+}
+.topic-practice .mcq-range { margin: 9px 0 12px; font-size: .9rem; color: var(--practice-muted); }
+.mcq-saved { margin-bottom: 14px; }
+.mcq-card {
+    scroll-margin-top: 16px;
+    margin-bottom: 16px;
+    padding: clamp(14px, 3vw, 26px);
+    border: 1px solid var(--practice-border);
+    border-radius: 16px;
+    background: var(--practice-panel);
+    box-shadow: 0 3px 14px #0f172a0f;
+}
+.mcq-card:target { outline: 2px solid var(--practice-indigo); outline-offset: 3px; }
+.mcq-card h2 {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+    font-size: clamp(1.02rem, 2.45vw, 1.27rem);
+    line-height: 1.5;
+    letter-spacing: -.015em;
+    overflow-wrap: anywhere;
+}
+.mcq-number {
+    align-content: center;
+    min-width: 34px;
+    min-height: 34px;
+    padding-inline: 6px;
+    border-radius: 9px;
+    background: var(--practice-indigo);
+    color: white;
+    text-align: center;
+    font-weight: 800;
+    font-size: .875rem;
+    font-variant-numeric: tabular-nums;
+}
+.mcq-card .mcq-options {
+    display: grid;
+    gap: 5px;
+    padding: 0;
+    margin: 18px 0 0;
+    border: 0;
+}
+.mcq-options label {
+    display: grid;
+    grid-template-columns: 1.1em 18px minmax(0, 1fr) 1em;
+    align-items: center;
+    gap: 9px;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+    font-size: .95rem;
+}
+.mcq-options label:hover, .mcq-options label:focus-within { border-color: var(--practice-border); }
+.mcq-options label.is-correct { background: var(--mcq-correct-bg); color: var(--mcq-correct-ink); border-color: var(--mcq-correct-border); }
+.mcq-options label.is-incorrect { background: var(--mcq-incorrect-bg); color: var(--mcq-incorrect-ink); border-color: var(--mcq-incorrect-border); }
+.mcq-options label.is-correct input { accent-color: #169365; }
+.mcq-letter, .mcq-option-mark { font-weight: 800; }
+.mcq-option-mark { text-align: center; font-size: 1.15rem; }
+.mcq-card .mcq-feedback { margin: 8px 0 0; font-size: .9rem; }
+.mcq-card .mcq-feedback:empty { margin: 0; }
+.mcq-actions {
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--practice-border);
+}
+.mcq-actions :is(.practice-primary, .practice-secondary) { font-size: .875rem; }
+.mcq-actions .mcq-solution { padding: 0; border: 0; }
+.mcq-actions .mcq-solution[open] { flex-basis: 100%; }
+.mcq-solution > summary::-webkit-details-marker { display: none; }
+.mcq-solution > p:last-child { margin-bottom: 0; }
+.mcq-actions button[aria-pressed="true"] {
+    border-color: var(--mcq-correct-border);
+    color: var(--mcq-correct-ink);
+    background: var(--mcq-correct-bg);
+}

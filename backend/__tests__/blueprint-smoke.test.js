@@ -57,7 +57,7 @@ const mongoUri = process.env.MCQLALA_TEST_MONGO_URI;
         const exam = await MCQ.insertMany(Array.from({ length: 10 }, (_, index) => question(`Private fixture ${index}`, 'exam', true)));
         reserved = exam[0];
         draft = await MCQ.create(question('Draft fixture', 'draft'));
-        await MCQ.insertMany(Array.from({ length: 10 }, (_, index) => question(`Public fixture ${index}`, 'published')));
+        await MCQ.insertMany(Array.from({ length: 23 }, (_, index) => question(`Public fixture ${index}`, 'published')));
     });
 
     afterAll(async () => {
@@ -113,5 +113,27 @@ const mongoUri = process.env.MCQLALA_TEST_MONGO_URI;
         const daily = await request(app).get('/api/discovery/daily').expect(200);
         expect(daily.body.question).toMatch(/^Public fixture/);
         expect(daily.body).not.toHaveProperty('correctAnswer');
+    });
+
+    test('paginates public questions and resolves a question link to its section', async () => {
+        const path = '/mcqs/fixture-history/fixture-topic';
+        const first = await request(app).get(path).expect(200);
+        expect(first.text).toContain('aria-current="page">Section 1');
+        expect(first.text).toContain('type="radio"');
+        expect(first.text.match(/class="mcq-card"/g)).toHaveLength(10);
+        expect(first.text).not.toContain('>Public fixture 15<');
+        const second = await request(app).get(`${path}?section=2`).expect(200);
+        expect(second.text).toContain('aria-current="page">Section 2');
+        expect(second.text).toContain('>Public fixture 15<');
+        expect(second.text).not.toContain('>Public fixture 0<');
+        expect(second.text).not.toContain('Private fixture');
+        const third = await request(app).get(`${path}?section=3`).expect(200);
+        expect(third.text).toContain('>Public fixture 22<');
+        expect(third.text).not.toContain('Next section');
+        const focused = await MCQ.findOne({ question: 'Public fixture 15' });
+        await request(app).get(`${path}?question=${focused.id}`).expect(302)
+            .expect('Location', `${path}?section=2#q-${focused.id}`);
+        await request(app).get(`${path}?section=1`).expect(301).expect('Location', path);
+        await request(app).get(`${path}?section=4`).expect(404);
     });
 });
