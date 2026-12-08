@@ -23,6 +23,7 @@
 
         .admin-tabs {
             display: flex;
+            flex-wrap: wrap;
             gap: 15px;
             margin-bottom: 30px;
             border-bottom: 2px solid var(--border);
@@ -86,6 +87,48 @@
 
         .form-full {
             grid-column: 1 / -1;
+        }
+
+        .admin-edit-form {
+            padding: 18px;
+            margin: 16px 0 24px;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            background: var(--bg-primary);
+        }
+
+        .admin-edit-form .form-grid {
+            margin: 12px 0;
+        }
+
+        .admin-edit-form label {
+            display: grid;
+            min-width: 0;
+            gap: 6px;
+            font-weight: 600;
+        }
+
+        .admin-edit-form input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--bg-card);
+            color: var(--text);
+        }
+
+        .admin-edit-form p {
+            margin: 8px 0;
+        }
+
+        .admin-edit-form .admin-form-status:empty {
+            display: none;
+        }
+
+        .admin-nav-detail {
+            color: var(--text-muted);
+            font-size: .875rem;
+            overflow-wrap: anywhere;
         }
 
         .options-input {
@@ -357,4 +400,3 @@
         a {
             color: var(--primary);
         }
-    

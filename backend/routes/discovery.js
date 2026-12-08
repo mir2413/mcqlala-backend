@@ -72,14 +72,14 @@ function renderPage(res, { title, description, path, crumbs, body, intro, indexa
 <meta name="description" content="${escapeHtml(description)}">
 <meta name="robots" content="${indexable ? 'index' : 'noindex'}, follow">
 <link rel="canonical" href="${origin + path}">
-<script src="/practice-theme.js?v=1"></script><link rel="stylesheet" href="/practice.css?v=3">
+<script src="/practice-theme.js?v=1"></script><link rel="stylesheet" href="/practice.css?v=4">
 ${stylesheet ? `<link rel="stylesheet" href="${stylesheet}">` : ''}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <script type="application/ld+json" nonce="${escapeHtml(res.locals.nonce)}">${schema}</script>
-${script ? `<script type="module" src="${script}"></script>` : ''}</head>
+${script ? `<script type="module" src="${script}"></script>` : ''}<script src="/site-controls.js?v=1" defer></script></head>
 <body class="practice-page"><header class="practice-header">
-<a class="product-brand" href="/"><img src="/favicon.svg" alt="" width="38" height="38">MCQLala</a>
-<nav aria-label="Primary navigation"><a href="/exams">Exams</a><a href="/subjects">Subjects</a><a href="/practice/custom-test">Practice</a><a href="/test-series">Tests</a><a href="/previous-year-papers">Resources</a><a href="/dashboard">My Learning</a></nav>
+<a class="product-brand" href="/"><img src="/favicon.svg" alt="" width="38" height="38"><span data-site-brand>MCQLala</span></a>
+<nav aria-label="Primary navigation" data-site-nav><a href="/exams">Exams</a><a href="/subjects">Subjects</a><a href="/practice/custom-test">Practice</a><a href="/test-series">Tests</a><a href="/previous-year-papers">Resources</a><a href="/dashboard">My Learning</a></nav>
 <button class="practice-secondary" type="button" data-practice-theme-toggle hidden>Light mode</button></header>
 <main class="practice-shell"><nav class="practice-crumb" aria-label="Breadcrumb">
 ${fullCrumbs.map(({ name, href }, index) => index === fullCrumbs.length - 1 ? `<span aria-current="page">${escapeHtml(name)}</span>` : link(href, name)).join(' / ')}

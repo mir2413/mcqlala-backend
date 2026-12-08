@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="style.css?v=1774347106158">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous">
     
-    <link rel="stylesheet" href="admin_inline.css?v=1778000000000">
+    <link rel="stylesheet" href="admin_inline.css?v=1796745600000">
     <link rel="icon" type="image/svg+xml" href="favicon.svg?v=2">
 </head>
 <body>
@@ -31,7 +31,6 @@
     <div class="admin-container" id="adminPanel" style="display: none;">
         <div class="admin-header">
             <h2 style="margin: 0;"><i class="fa-solid fa-lock"></i> Admin Panel</h2>
-            <button class="seed-btn" data-onclick="seedData"><i class="fa-solid fa-database"></i> Seed Sample Data</button>
         </div>
 
         <div class="stats-grid" id="statsGrid"></div>
@@ -262,25 +261,19 @@
         <!-- Manage Navigation Tab -->
         <div id="manage-nav" class="tab-content">
             <h3>Manage Navigation Links</h3>
-            <div class="form-grid">
-                <div style="grid-column: 1 / -1;">
-                    <h4>Add/Edit Link</h4>
-                    <input type="hidden" id="navItemId" name="navItemId">
-                    <div style="display: flex; gap: 10px; margin-bottom: 10px; flex-wrap: wrap;">
-                        <label for="navItemText" style="display: none;">Link Text</label>
-                        <input type="text" id="navItemText" name="navItemText" placeholder="Link Text (e.g., Home)" style="padding: 10px; border: 1px solid var(--border); border-radius: 4px; flex: 1; min-width: 150px;">
-                        <label for="navItemIcon" style="display: none;">Icon Class</label>
-                        <input type="text" id="navItemIcon" name="navItemIcon" placeholder="Icon Class (e.g., fa-solid fa-house)" style="padding: 10px; border: 1px solid var(--border); border-radius: 4px; flex: 1; min-width: 200px;">
-                        <label for="navItemLink" style="display: none;">Link URL</label>
-                        <input type="text" id="navItemLink" name="navItemLink" placeholder="Link URL (e.g., index.html)" style="padding: 10px; border: 1px solid var(--border); border-radius: 4px; flex: 1; min-width: 150px;">
-                        <label for="navItemOrder" style="display: none;">Order</label>
-                        <input type="number" id="navItemOrder" name="navItemOrder" placeholder="Order" style="padding: 10px; border: 1px solid var(--border); border-radius: 4px; width: 80px;">
-                    </div>
-                    <button data-onclick="saveNavItem" class="btn-primary" id="saveNavItemBtn"><i class="fa-solid fa-plus"></i> Add Link</button>
-                    <button data-onclick="resetNavForm" class="btn-secondary" id="cancelNavEditBtn" style="display: none; margin-left: 10px;">Cancel Edit</button>
+            <p>Add links to the public header. Use an existing destination to change its label, and a lower order number to place an added link first.</p>
+            <form id="navItemForm" class="admin-edit-form">
+                <input type="hidden" id="navItemId" name="navItemId">
+                <div class="form-grid">
+                    <label>Link label <input type="text" id="navItemText" name="name" maxlength="100" required></label>
+                    <label>Destination <input type="text" id="navItemLink" name="path" placeholder="/pdfs.html" maxlength="200" required></label>
+                    <label>Icon class (optional) <input type="text" id="navItemIcon" name="icon" placeholder="fa-solid fa-book" maxlength="100"></label>
+                    <label>Order <input type="number" id="navItemOrder" name="order" value="0" step="1"></label>
                 </div>
-            </div>
-            <hr style="margin: 20px 0; border: 0; border-top: 1px solid var(--border);">
+                <button type="submit" class="btn-primary" id="saveNavItemBtn">Add Link</button>
+                <button type="button" data-onclick="resetNavForm" class="btn-secondary" id="cancelNavEditBtn" hidden>Cancel Edit</button>
+                <p id="navFormStatus" class="admin-form-status" role="status"></p>
+            </form>
             <div id="navItemsListContainer"></div>
         </div>
 
@@ -345,6 +338,21 @@
         <!-- Settings Tab -->
         <div id="settings" class="tab-content">
             <h3>Admin Settings</h3>
+            <form id="siteControlsForm" class="admin-edit-form">
+                <h4>Website Settings</h4>
+                <p>Update the public site name, homepage footer and homepage buttons.</p>
+                <div class="form-grid">
+                    <label>Site name <input name="title" maxlength="60" placeholder="MCQLala"></label>
+                    <label>Homepage footer text <input name="footer" maxlength="500"></label>
+                    <label>Primary button label <input name="primaryLabel" maxlength="48" placeholder="Create Your Free Test"></label>
+                    <label>Primary button destination <input name="primaryPath" maxlength="200" placeholder="#custom-test"></label>
+                    <label>Secondary button label <input name="secondaryLabel" maxlength="48" placeholder="Explore MCQs"></label>
+                    <label>Secondary button destination <input name="secondaryPath" maxlength="200" placeholder="/subjects"></label>
+                </div>
+                <p>Clear a button field to restore its default. Use a site path, page anchor or full URL for each destination.</p>
+                <button type="submit" class="btn-primary" disabled>Save Website Settings</button>
+                <p id="siteControlsStatus" class="admin-form-status" role="status"></p>
+            </form>
             <div class="form-grid">
                 <div style="grid-column: 1 / -1; max-width: 500px;">
                     <h4>Change Password</h4>
@@ -364,7 +372,7 @@
             </p>
 
             <div style="display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; align-items: center;">
-                <select id="verifyCategory" onchange="loadVerifyTopics()" style="padding: 8px; border-radius: 5px; border: 1px solid #ddd; outline: none; min-width: 180px;">
+                <select id="verifyCategory" data-onchange="loadVerifyTopics" style="padding: 8px; border-radius: 5px; border: 1px solid #ddd; outline: none; min-width: 180px;">
                     <option value="">All Categories</option>
                 </select>
                 <select id="verifyTopic" style="padding: 8px; border-radius: 5px; border: 1px solid #ddd; outline: none; min-width: 180px;">
@@ -379,9 +387,9 @@
                 <button id="viewReportBtn" class="btn-secondary" data-onclick="loadMCQVerifyReport" style="padding: 10px 20px; display: none;">
                     <i class="fa-solid fa-file-lines"></i> View Report
                 </button>
-                <button id="downloadReportBtn" class="btn-secondary" style="padding: 10px 20px; display: none;" onclick="window.open('/api/verify-mcqs/report', '_blank')">
+                <a id="downloadReportBtn" class="btn-secondary" style="padding: 10px 20px; display: none;" href="/api/verify-mcqs/report" target="_blank" rel="noopener noreferrer">
                     <i class="fa-solid fa-download"></i> Download JSON
-                </button>
+                </a>
             </div>
 
             <div id="verifyStatus" style="padding: 15px; background: var(--bg-primary); border-radius: 8px; margin-bottom: 20px; display: none;">
@@ -409,8 +417,8 @@
     </div>
 
     <script src="papaparse.min.js?v=1774347106158"></script>
-    <script src="app.js?v=1777000000000" defer></script>
+    <script src="app.js?v=1796745600000" defer></script>
     
-    <script src="admin_inline.js?v=1796688000000"></script>
+    <script src="admin_inline.js?v=1796745600000"></script>
 </body>
 </html>

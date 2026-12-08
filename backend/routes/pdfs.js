@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const fs = require('fs');
+const fs = require('fs/promises');
 const path = require('path');
 const multer = require('multer');
 const { PDF } = require('../models');
@@ -8,137 +8,133 @@ const { adminAuth } = require('../middleware/auth');
 const { getDbStatus } = require('../config/database');
 const { pdfStorageDir } = require('../config/constants');
 
-if (!fs.existsSync(pdfStorageDir)) {
-    fs.mkdirSync(pdfStorageDir, { recursive: true });
+const maxPdfSize = 10 * 1024 * 1024;
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: maxPdfSize, files: 1, fields: 0 }
+}).single('pdf');
+
+function requireDatabase(req, res, next) {
+    if (!getDbStatus()) return res.status(503).json({ message: 'Database not connected' });
+    next();
 }
 
-const storage = multer.diskStorage({
-    destination: (req, file, cb) => cb(null, pdfStorageDir),
-    filename: (req, file, cb) => {
-        const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-        cb(null, uniqueSuffix + path.extname(file.originalname));
-    }
-});
-const upload = multer({
-    storage,
-    fileFilter: (req, file, cb) => {
-        if (file.mimetype === 'application/pdf') {
-            cb(null, true);
-        } else {
-            cb(new Error('Only PDFs allowed'), false);
-        }
-    },
-    limits: { fileSize: 10 * 1024 * 1024 }
-});
+function legacyFilePath(filename) {
+    if (!filename || filename === '.' || filename === '..' || filename !== path.win32.basename(filename)) return null;
+    return path.join(pdfStorageDir, filename);
+}
+
+function pdfId(req, res, next) {
+    if (!/^[a-f\d]{24}$/i.test(req.params.id)) return res.status(404).json({ message: 'PDF not found' });
+    next();
+}
 
 router.get('/', async (req, res) => {
-    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.set('Pragma', 'no-cache');
-    res.set('Expires', '0');
-    if (!getDbStatus()) {
-        return res.json([]);
-    }
+    res.set('Cache-Control', 'no-store');
+    if (!getDbStatus()) return res.json([]);
     try {
-        const pdfs = await PDF.find().sort({ uploadedAt: -1 });
-        const files = pdfs.map(p => ({
-            _id: p._id, name: p.name, url: `/api/pdfs/file/${p._id}`,
+        const pdfs = await PDF.find().select('name size uploadedAt').sort({ uploadedAt: -1 }).lean();
+        res.json(pdfs.map(p => ({
+            _id: p._id, name: p.name, url: '/api/pdfs/file/' + p._id,
             size: p.size, uploadedAt: p.uploadedAt
-        }));
-        res.json(files);
+        })));
     } catch (err) {
-        res.json([]);
+        res.status(503).json({ message: 'Could not load PDFs' });
     }
 });
 
-router.get('/file/:id', async (req, res) => {
-    if (!getDbStatus()) {
-        return res.status(404).json({ message: 'Not found' });
-    }
+router.get('/file/:id', pdfId, requireDatabase, async (req, res, next) => {
     try {
-        const pdf = await PDF.findById(req.params.id);
-        if (!pdf) {
-            return res.status(404).json({ message: 'PDF not found' });
-        }
-        const filePath = path.join(pdfStorageDir, pdf.filename);
-        if (!fs.existsSync(filePath)) {
-            return res.status(404).json({ message: 'PDF file not found on disk' });
-        }
-        res.set('Content-Type', pdf.contentType);
-        res.set('Content-Disposition', `inline; filename="${pdf.name}"`);
-        fs.createReadStream(filePath).pipe(res);
+        const pdf = await PDF.findById(req.params.id).select('+data');
+        if (!pdf) return res.status(404).json({ message: 'PDF not found' });
+        const filePath = legacyFilePath(pdf.filename);
+        if (!pdf.data?.length && !filePath) return res.status(404).json({ message: 'PDF file not found' });
+
+        res.attachment(pdf.name || 'document.pdf').type('application/pdf');
+        res.set('Content-Disposition', res.get('Content-Disposition').replace(/^attachment/, 'inline'));
+        res.set('Cache-Control', 'no-store');
+        if (pdf.data?.length) return res.send(pdf.data);
+
+        res.sendFile(filePath, { cacheControl: false }, err => {
+            if (!err) return;
+            if (res.headersSent) return next(err);
+            res.removeHeader('Content-Disposition');
+            res.status(err.status === 404 ? 404 : 500).json({ message: 'Could not load PDF file' });
+        });
     } catch (err) {
+        res.removeHeader('Content-Disposition');
         res.status(500).json({ message: 'Error loading PDF' });
     }
 });
 
-router.post('/', adminAuth, upload.single('pdf'), async (req, res) => {
-    if (!getDbStatus()) {
-        return res.status(503).json({ message: 'Database not connected' });
-    }
-    if (!req.file) {
-        return res.status(400).json({ message: 'No file uploaded' });
+router.post('/', adminAuth, requireDatabase, (req, res, next) => {
+    upload(req, res, err => {
+        if (err?.code === 'LIMIT_FILE_SIZE') {
+            return res.status(413).json({ message: 'PDFs must be 10 MB or smaller.' });
+        }
+        if (err) return res.status(400).json({ message: 'Upload one PDF file at a time.' });
+        next();
+    });
+}, async (req, res) => {
+    if (!req.file) return res.status(400).json({ message: 'Choose a PDF file to upload.' });
+    if (req.file.buffer.toString('ascii', 0, 5) !== '%PDF-') {
+        return res.status(400).json({ message: 'The selected file is not a PDF.' });
     }
     try {
-        const newPdf = await PDF.create({
-            name: req.file.originalname, filename: req.file.filename,
-            contentType: req.file.mimetype, size: req.file.size
+        const pdf = await PDF.create({
+            name: req.file.originalname,
+            contentType: 'application/pdf',
+            size: req.file.size,
+            data: req.file.buffer
         });
-        res.json({ message: 'PDF uploaded successfully', id: newPdf._id, name: newPdf.name });
+        res.json({ message: 'PDF uploaded successfully', id: pdf._id, name: pdf.name });
     } catch (err) {
-        if (req.file && req.file.path) {
-            try {
-                fs.unlinkSync(req.file.path);
-            } catch (_e) { /* already deleted or inaccessible */ }
-        }
         res.status(500).json({ message: 'Failed to save PDF' });
     }
 });
 
-router.delete('/:id', adminAuth, async (req, res) => {
-    if (!getDbStatus()) {
-        return res.status(503).json({ message: 'Database not connected' });
-    }
+router.delete('/:id', adminAuth, pdfId, requireDatabase, async (req, res) => {
     try {
-        const pdf = await PDF.findById(req.params.id);
-        if (!pdf) {
-            return res.status(404).json({ message: 'PDF not found' });
+        const pdf = await PDF.findByIdAndDelete(req.params.id);
+        if (!pdf) return res.status(404).json({ message: 'PDF not found' });
+        const filePath = legacyFilePath(pdf.filename);
+        if (filePath) {
+            await fs.unlink(filePath).catch(err => {
+                if (err.code !== 'ENOENT') console.error('Could not remove legacy PDF file:', err.code);
+            });
         }
-        const filePath = path.join(pdfStorageDir, pdf.filename);
-        if (fs.existsSync(filePath)) {
-            fs.unlinkSync(filePath);
-        }
-        await PDF.findByIdAndDelete(req.params.id);
         res.json({ message: 'PDF deleted' });
     } catch (err) {
         res.status(500).json({ message: 'Error deleting PDF' });
     }
 });
 
-router.post('/migrate', adminAuth, async (req, res) => {
-    if (!getDbStatus()) {
-        return res.status(503).json({ message: 'Database not connected' });
-    }
+router.post('/migrate', adminAuth, requireDatabase, async (req, res) => {
+    let migrated = 0;
+    let errors = 0;
     try {
-        const pdfs = await PDF.find({ data: { $exists: true } });
-        if (pdfs.length === 0) {
-            return res.json({ message: 'No PDFs to migrate', migrated: 0 });
-        }
-        let migrated = 0, errors = 0;
-        for (const pdf of pdfs) {
+        const onDisk = { filename: { $type: 'string' }, data: { $exists: false } };
+        for await (const pdf of PDF.find(onDisk).select('filename').cursor()) {
             try {
-                const safeName = pdf.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-                const filename = `${Date.now()}-${Math.round(Math.random() * 1E9)}-${safeName}`;
-                fs.writeFileSync(path.join(pdfStorageDir, filename), pdf.data);
-                await PDF.findByIdAndUpdate(pdf._id, { filename, $unset: { data: '' } });
-                migrated++;
-            } catch (e) {
-                console.error(`[MIGRATION] Failed to migrate PDF ${pdf.name}:`, e.message);
+                const filePath = legacyFilePath(pdf.filename);
+                if (!filePath || (await fs.stat(filePath)).size > maxPdfSize) {
+                    errors++;
+                    continue;
+                }
+                const data = await fs.readFile(filePath);
+                if (!data.length || data.length > maxPdfSize) {
+                    errors++;
+                    continue;
+                }
+                const result = await PDF.updateOne({ _id: pdf._id, ...onDisk }, { $set: { data, size: data.length } });
+                migrated += result.modifiedCount;
+            } catch (err) {
                 errors++;
             }
         }
-        res.json({ message: `Migration complete: ${migrated} migrated, ${errors} errors`, migrated, errors });
+        res.json({ message: 'PDF migration complete', migrated, errors });
     } catch (err) {
-        res.status(500).json({ message: 'Migration failed', error: err.message });
+        res.status(500).json({ message: 'PDF migration failed', migrated, errors });
     }
 });
 

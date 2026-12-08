@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const fs = require('fs');
 const path = require('path');
 const cron = require('node-cron');
+const { EJSON } = mongoose.mongo.BSON;
 
 class DatabaseBackup {
     constructor() {
@@ -33,6 +34,7 @@ class DatabaseBackup {
             // Get all collections
             const collections = await mongoose.connection.db.listCollections().toArray();
             const backupData = {
+                format: 'mongodb-ejson',
                 timestamp: new Date().toISOString(),
                 collections: {}
             };
@@ -45,7 +47,7 @@ class DatabaseBackup {
             }
 
             // Write to file
-            fs.writeFileSync(filepath, JSON.stringify(backupData, null, 2));
+            fs.writeFileSync(filepath, EJSON.stringify(backupData, null, 2));
 
             console.log(`[BACKUP] ✅ Database backup created: ${filename}`);
             console.log(`[BACKUP] 📁 Location: ${filepath}`);
@@ -94,7 +96,9 @@ class DatabaseBackup {
                 throw new Error(`Backup file not found: ${filename}`);
             }
 
-            const backupData = JSON.parse(fs.readFileSync(filepath, 'utf8'));
+            const serialized = fs.readFileSync(filepath, 'utf8');
+            const metadata = JSON.parse(serialized);
+            const backupData = metadata.format === 'mongodb-ejson' ? EJSON.deserialize(metadata) : metadata;
 
             // Restore each collection
             for (const [collectionName, data] of Object.entries(backupData.collections)) {

@@ -5,13 +5,16 @@
     padding: 10px clamp(10px, 3vw, 36px);
 }
 .product-home .navbar .nav-brand {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 220px;
     flex-direction: row;
     align-items: center;
     gap: 8px;
     white-space: nowrap;
 }
 .product-home .nav-brand img { display: block; flex: none; }
+.product-home [data-site-brand] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .product-home .navbar .nav-links {
     min-width: 0;
     margin: 0;
@@ -116,7 +119,13 @@
         border-bottom: 1px solid var(--practice-border);
     }
     .product-home .navbar .nav-links.active { display: flex; }
-    .product-home .nav-links a { display: flex; align-items: center; min-height: 44px; }
+    .product-home .nav-links a {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
     .product-home .home-menu { display: flex; align-items: center; justify-content: center; }
 }
 @media (max-width: 520px) {

@@ -62,6 +62,9 @@
             // Only show the panel if the user is an Admin
             document.getElementById('adminPanel').style.display = 'block';
 
+            document.getElementById('navItemForm').addEventListener('submit', saveNavItem);
+            document.getElementById('siteControlsForm').addEventListener('submit', saveWebsiteSettings);
+
             // Load site structure first so categories/topics are available
             await loadSiteStructure();
 
@@ -111,6 +114,10 @@
             // Load PDFs when switching to manage-pdfs tab
             if (tabName === 'manage-pdfs') {
                 loadPdfs();
+            }
+
+            if (tabName === 'settings') {
+                loadWebsiteSettings();
             }
 
             // Refresh verify categories when switching to verify tab
@@ -611,12 +618,6 @@
             if (cancelBtn) cancelBtn.style.display = 'none';
         }
 
-        async function seedData() {
-            // Removed for security - the /api/seed endpoint has been disabled
-            // Use the MCQ addition form to add data manually instead
-            showError('Seed endpoint removed. Use the MCQ form or CSV import to add data.');
-        }
-
         function showSuccess(message) {
             const div = document.getElementById('successMessage');
             div.textContent = message;
@@ -683,6 +684,11 @@
 
             // Refresh topics if a category is already selected
             if (categorySelect.value) loadTopics();
+        }
+
+        async function refreshSubjects() {
+            await Promise.all([loadSubjects(), loadSiteStructure()]);
+            await loadCategories();
         }
 
         function loadTopics() {
@@ -920,8 +926,8 @@
         }
 
         async function addSubject() {
-            const name = document.getElementById('newSubjectName').value;
-            const description = document.getElementById('newSubjectDesc').value;
+            const name = document.getElementById('newSubjectName').value.trim();
+            const description = document.getElementById('newSubjectDesc').value.trim();
             if (!name) return showError('Subject name is required');
             const user = getCurrentUser();
 
@@ -937,9 +943,10 @@
                 if (response.ok) {
                     showSuccess(editingSubjectId ? 'Subject updated successfully' : 'Subject added successfully');
                     resetSubjectForm();
-                    loadSubjects();
+                    await refreshSubjects();
                 } else {
-                    showError(editingSubjectId ? 'Failed to update subject' : 'Failed to add subject');
+                    const result = await response.json().catch(() => ({}));
+                    showError(result.message || (editingSubjectId ? 'Failed to update subject' : 'Failed to add subject'));
                 }
             } catch (e) { showError(e.message); }
         }
@@ -994,28 +1001,32 @@
             if (!confirm('Delete this subject and all its topics?')) return;
             const user = getCurrentUser();
             try {
-                await fetch(`${API_BASE_URL}/subjects/${id}`, { 
+                const response = await fetch(`${API_BASE_URL}/subjects/${id}`, {
                     method: 'DELETE',
                     headers: { 'X-User-ID': user.userId }
                 });
-                loadSubjects();
+                if (!response.ok) throw new Error((await response.json()).message);
+                showSuccess('Subject deleted');
+                if (editingSubjectId === id) resetSubjectForm();
+                await refreshSubjects();
             } catch (e) { showError(e.message); }
         }
 
         async function addTopic(subjectId) {
             const input = document.getElementById(`topic-input-${subjectId}`);
-            const name = input.value;
-            if (!name) return;
+            const name = input.value.trim();
+            if (!name) return showError('Topic name is required');
             const user = getCurrentUser();
 
             try {
-                await fetch(`${API_BASE_URL}/subjects/${subjectId}/topics`, {
+                const response = await fetch(`${API_BASE_URL}/subjects/${subjectId}/topics`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-User-ID': user.userId },
                     body: JSON.stringify({ name })
                 });
-                input.value = '';
-                loadSubjects();
+                if (!response.ok) throw new Error((await response.json()).message);
+                showSuccess('Topic added');
+                await refreshSubjects();
             } catch (e) { showError(e.message); }
         }
 
@@ -1036,7 +1047,7 @@
                 const text = await response.text();
                 if (response.ok) {
                     showSuccess('Topic deleted');
-                    setTimeout(() => loadSubjects(), 100);
+                    await refreshSubjects();
                 } else {
                     showError('Failed to delete topic: ' + text);
                 }
@@ -1050,7 +1061,7 @@
             const currentName = item.querySelector('.topic-name').textContent;
             
             item.innerHTML = `
-                <input type="text" id="edit-topic-input-${topicId}" value="${currentName}" style="padding: 5px; border: 1px solid #ddd; border-radius: 4px; flex: 1;">
+                <input type="text" id="edit-topic-input-${topicId}" value="${escapeHtml(currentName)}" style="padding: 5px; border: 1px solid #ddd; border-radius: 4px; flex: 1;">
                 <div>
                     <button data-onclick="saveEditTopic" data-args="['${subjectId}', '${topicId}']" style="color: #21cc12; background: none; border: none; cursor: pointer; margin-right: 5px;"><i class="fa-solid fa-check"></i></button>
                     <button data-onclick="loadSubjects" style="color: #ff6b6b; background: none; border: none; cursor: pointer;"><i class="fa-solid fa-times"></i></button>
@@ -1074,7 +1085,7 @@
                 
                 if (response.ok) {
                     showSuccess('Topic updated');
-                    loadSubjects();
+                    await refreshSubjects();
                 } else {
                     const data = await response.json();
                     showError(data.message || 'Failed to update topic');
@@ -1084,33 +1095,35 @@
 
         // --- NAVIGATION MANAGEMENT FUNCTIONS ---
 
+        let navigationItems = [];
+
         async function loadNavItems() {
             const container = document.getElementById('navItemsListContainer');
             container.innerHTML = '<p style="text-align: center; color: #999;">Loading navigation items...</p>';
             try {
                 const response = await fetch(`${API_BASE_URL}/navitems`);
                 if (!response.ok) throw new Error('Failed to fetch');
-                const items = await response.json();
+                navigationItems = await response.json();
 
-                if (!items || items.length === 0) {
+                if (navigationItems.length === 0) {
                     container.innerHTML = '<p style="text-align: center; color: #999;">No navigation links found. Add one above.</p>';
                     return;
                 }
 
-                container.innerHTML = items.map(item => {
+                container.innerHTML = navigationItems.map(item => {
                     const safeId = escapeHtml(item._id);
                     const safeName = escapeHtml(item.name);
-                    const safeIcon = escapeHtml(item.icon);
+                    const safeIcon = escapeHtml(item.icon || '');
                     const safePath = escapeHtml(item.path);
                     return `
                     <div class="subject-item">
                         <div class="subject-header">
                             <div>
                                 <strong style="font-size: 1.1em;"><i class="${safeIcon}"></i> ${safeName}</strong>
-                                <div style="font-size: 0.9em; color: #666;">Path: ${safePath}</div>
+                                <div class="admin-nav-detail">${safePath} · Order ${Number(item.order) || 0}</div>
                             </div>
                             <div>
-                                <button data-onclick="editNavItem" data-args="['${safeId}', '${safeName.replace(/'/g, "\\'")}', '${safeIcon.replace(/'/g, "\\'")}', '${safePath.replace(/'/g, "\\'")}', 0]" class="edit-btn" style="padding: 5px 10px; font-size: 12px; margin-right: 5px;">Edit</button>
+                                <button data-onclick="editNavItem" data-args="['${safeId}']" class="edit-btn" style="padding: 5px 10px; font-size: 12px; margin-right: 5px;">Edit</button>
                                 <button data-onclick="deleteNavItem" data-args="['${safeId}']" class="delete-btn" style="padding: 5px 10px; font-size: 12px;">Delete</button>
                             </div>
                         </div>
@@ -1123,50 +1136,68 @@
         }
 
         function resetNavForm() {
+            document.getElementById('navItemForm').reset();
             document.getElementById('navItemId').value = '';
-            document.getElementById('navItemText').value = '';
-            document.getElementById('navItemIcon').value = '';
-            document.getElementById('navItemLink').value = '';
-            document.getElementById('navItemOrder').value = '';
-            document.getElementById('saveNavItemBtn').innerHTML = '<i class="fa-solid fa-plus"></i> Add Link';
-            document.getElementById('cancelNavEditBtn').style.display = 'none';
+            document.getElementById('saveNavItemBtn').textContent = 'Add Link';
+            document.getElementById('cancelNavEditBtn').hidden = true;
+            document.getElementById('navFormStatus').textContent = '';
         }
 
-        function editNavItem(id, text, icon, link, order) {
-            document.getElementById('navItemId').value = id;
-            document.getElementById('navItemText').value = text;
-            document.getElementById('navItemIcon').value = icon;
-            document.getElementById('navItemLink').value = link;
-            document.getElementById('navItemOrder').value = order;
-            document.getElementById('saveNavItemBtn').innerHTML = '<i class="fa-solid fa-save"></i> Update Link';
-            document.getElementById('cancelNavEditBtn').style.display = 'inline-block';
-            document.getElementById('manage-nav').scrollIntoView({ behavior: 'smooth' });
+        function editNavItem(id) {
+            const item = navigationItems.find(link => link._id === id);
+            if (!item) return;
+            resetNavForm();
+            document.getElementById('navItemId').value = item._id;
+            document.getElementById('navItemText').value = item.name;
+            document.getElementById('navItemIcon').value = item.icon || '';
+            document.getElementById('navItemLink').value = item.path;
+            document.getElementById('navItemOrder').value = item.order ?? 0;
+            document.getElementById('saveNavItemBtn').textContent = 'Update Link';
+            document.getElementById('cancelNavEditBtn').hidden = false;
+            document.getElementById('navItemText').focus();
         }
 
-        async function saveNavItem() {
-            const id = document.getElementById('navItemId').value;
-            const data = {
-                text: document.getElementById('navItemText').value,
-                icon: document.getElementById('navItemIcon').value,
-                link: document.getElementById('navItemLink').value,
-                order: Number(document.getElementById('navItemOrder').value) || 0
-            };
-            if (!data.text || !data.icon || !data.link) return showError('Text, Icon, and Link are required.');
-            const user = getCurrentUser();
-            const method = id ? 'PUT' : 'POST';
-            const url = id ? `${API_BASE_URL}/navitems/${id}` : `${API_BASE_URL}/navitems`;
-            const response = await fetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-User-ID': user.userId }, body: JSON.stringify(data) });
-            if (response.ok) { showSuccess(`Link ${id ? 'updated' : 'added'}.`); resetNavForm(); loadNavItems(); } else { showError(`Failed to ${id ? 'update' : 'add'} link.`); }
+        async function saveNavItem(event) {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const fields = Object.fromEntries(new FormData(form));
+            const id = fields.navItemId;
+            delete fields.navItemId;
+            fields.order = Number(fields.order);
+            const button = document.getElementById('saveNavItemBtn');
+            const status = document.getElementById('navFormStatus');
+            button.disabled = true;
+            status.textContent = 'Saving link…';
+            try {
+                const response = await fetch(`${API_BASE_URL}/navitems${id ? '/' + id : ''}`, {
+                    method: id ? 'PUT' : 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(fields)
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.message);
+                resetNavForm();
+                status.textContent = id ? 'Link updated.' : 'Link added.';
+                await loadNavItems();
+            } catch (error) {
+                status.textContent = error.message || 'Could not save the link.';
+            } finally {
+                button.disabled = false;
+            }
         }
 
         async function deleteNavItem(id) {
             if (!confirm('Delete this navigation link?')) return;
-            const user = getCurrentUser();
-            const response = await fetch(`${API_BASE_URL}/navitems/${id}`, { 
-                method: 'DELETE',
-                headers: { 'X-User-ID': user.userId }
-            });
-            if (response.ok) { showSuccess('Link deleted.'); loadNavItems(); } else { showError('Failed to delete link.'); }
+            const status = document.getElementById('navFormStatus');
+            try {
+                const response = await fetch(`${API_BASE_URL}/navitems/${id}`, { method: 'DELETE' });
+                if (!response.ok) throw new Error((await response.json()).message);
+                if (document.getElementById('navItemId').value === id) resetNavForm();
+                status.textContent = 'Link deleted.';
+                await loadNavItems();
+            } catch (error) {
+                status.textContent = error.message || 'Could not delete the link.';
+            }
         }
 
         // --- USER MANAGEMENT FUNCTIONS ---
@@ -1346,6 +1377,56 @@
             }
         }
 
+        function fillWebsiteSettings(form, settings) {
+            for (const field of form.querySelectorAll('input[name]')) {
+                field.value = settings[field.name] ?? '';
+            }
+        }
+
+        async function loadWebsiteSettings() {
+            const form = document.getElementById('siteControlsForm');
+            if (form.dataset.state) return;
+            const status = document.getElementById('siteControlsStatus');
+            form.dataset.state = 'loading';
+            status.textContent = 'Loading website settings…';
+            try {
+                const response = await fetch(`${API_BASE_URL}/settings`);
+                if (!response.ok) throw new Error('Could not load website settings. Select Settings to retry.');
+                fillWebsiteSettings(form, await response.json());
+                form.dataset.state = 'ready';
+                form.querySelector('button').disabled = false;
+                status.textContent = '';
+            } catch (error) {
+                delete form.dataset.state;
+                status.textContent = error.message;
+            }
+        }
+
+        async function saveWebsiteSettings(event) {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const button = form.querySelector('button');
+            if (button.disabled) return;
+            const status = document.getElementById('siteControlsStatus');
+            button.disabled = true;
+            status.textContent = 'Saving website settings…';
+            try {
+                const response = await fetch(`${API_BASE_URL}/settings`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(Object.fromEntries(new FormData(form)))
+                });
+                const settings = await response.json();
+                if (!response.ok) throw new Error(settings.message);
+                fillWebsiteSettings(form, settings);
+                status.textContent = 'Website settings saved.';
+            } catch (error) {
+                status.textContent = error.message || 'Could not save website settings.';
+            } finally {
+                button.disabled = false;
+            }
+        }
+
         async function changeAdminPassword() {
             const newPassword = document.getElementById('newAdminPassword').value;
             if (!newPassword) return showError('Please enter a new password');
@@ -1372,7 +1453,8 @@
 
         async function loadPdfs() {
             try {
-                const response = await fetch(`${API_BASE_URL}/pdfs?t=${Date.now()}`);
+                const response = await fetch(`${API_BASE_URL}/pdfs`);
+                if (!response.ok) throw new Error('Could not load PDFs');
                 const pdfs = await response.json();
                 const container = document.getElementById('pdfsList');
                 if (pdfs.length === 0) {
@@ -1392,7 +1474,7 @@
                                 <p style="color: #666; font-size: 12px; margin: 0;">${new Date(pdf.uploadedAt).toLocaleString()}</p>
                             </div>
                         </div>
-                        <button data-onclick="deletePdf" data-args="['${safeId}']" class="delete-btn" style="padding: 6px 12px;"><i class="fa-solid fa-trash"></i></button>
+                        <button data-onclick="deletePdf" data-args="['${safeId}']" class="delete-btn" style="padding: 6px 12px;"><i class="fa-solid fa-trash"></i> Delete</button>
                     </div>
                 `}).join('');
             } catch (e) {
@@ -1429,8 +1511,8 @@
                 return;
             }
 
-            if (file.type !== 'application/pdf') {
-                showError('Only PDF files are allowed');
+            if (file.size > 10 * 1024 * 1024) {
+                showError('PDFs must be 10 MB or smaller.');
                 return;
             }
             
@@ -1640,9 +1722,9 @@
                 let html = `
                     <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 15px; padding: 10px; background: var(--bg-primary); border-radius: 8px;">
                         <label style="display: flex; align-items: center; gap: 5px; cursor: pointer; font-size: 14px;">
-                            <input type="checkbox" id="selectAllMismatches" onchange="toggleSelectAllMismatches(this)" style="width: 16px; height: 16px; cursor: pointer;"> Select All
+                            <input type="checkbox" id="selectAllMismatches" data-onchange="toggleSelectAllMismatches" data-args="[this]" style="width: 16px; height: 16px; cursor: pointer;"> Select All
                         </label>
-                        <button onclick="deleteSelectedMismatches()" class="delete-btn" style="padding: 6px 14px; font-size: 13px;"><i class="fa-solid fa-trash"></i> Delete Selected</button>
+                        <button data-onclick="deleteSelectedMismatches" class="delete-btn" style="padding: 6px 14px; font-size: 13px;"><i class="fa-solid fa-trash"></i> Delete Selected</button>
                         <span id="selectedCount" style="font-size: 13px; color: var(--text-muted);"></span>
                     </div>
                 `;
@@ -1650,7 +1732,7 @@
                     <div id="mismatch-${i}" style="padding: 15px; background: var(--bg-primary); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 10px; border-left: 4px solid #e74c3c;">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                             <div style="display: flex; align-items: center; gap: 10px;">
-                                <input type="checkbox" class="mismatch-checkbox" value="${m.id}" data-index="${i}" onchange="updateSelectedCount()" style="width: 16px; height: 16px; cursor: pointer;">
+                                <input type="checkbox" class="mismatch-checkbox" value="${m.id}" data-index="${i}" data-onchange="updateSelectedCount" style="width: 16px; height: 16px; cursor: pointer;">
                                 <span style="font-weight: 600; color: var(--primary);">#${m.questionNumber || (i + 1)}</span>
                             </div>
                             <span style="font-size: 12px; color: var(--text-muted);">${escapeHtml(m.category)} &gt; ${escapeHtml(m.topic)}</span>
@@ -1667,9 +1749,9 @@
                             </div>
                         </div>
                         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                            <button onclick="fixMismatchMCQ('${m.id}', ${m.aiSuggestedIndex}, ${i})" style="padding: 5px 12px; background: #2ecc71; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px;"><i class="fa-solid fa-check"></i> Fix Answer</button>
-                            <button onclick="editMismatchMCQ('${m.id}')" style="padding: 5px 12px; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px;"><i class="fa-solid fa-edit"></i> Edit</button>
-                            <button onclick="deleteMismatchMCQ('${m.id}', ${i})" style="padding: 5px 12px; background: #e74c3c; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px;"><i class="fa-solid fa-trash"></i> Delete</button>
+                            <button data-onclick="fixMismatchMCQ" data-args="['${m.id}', ${m.aiSuggestedIndex}, ${i}]" style="padding: 5px 12px; background: #2ecc71; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px;"><i class="fa-solid fa-check"></i> Fix Answer</button>
+                            <button data-onclick="editMismatchMCQ" data-args="['${m.id}']" style="padding: 5px 12px; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px;"><i class="fa-solid fa-edit"></i> Edit</button>
+                            <button data-onclick="deleteMismatchMCQ" data-args="['${m.id}', ${i}]" style="padding: 5px 12px; background: #e74c3c; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px;"><i class="fa-solid fa-trash"></i> Delete</button>
                         </div>
                     </div>
                 `).join('');

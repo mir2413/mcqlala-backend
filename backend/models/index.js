@@ -79,7 +79,8 @@ const scoreSchema = new mongoose.Schema({
 const navItemSchema = new mongoose.Schema({
     name: { type: String, required: true, maxlength: 100 },
     path: { type: String, required: true, maxlength: 200 },
-    icon: { type: String, maxlength: 100 }
+    icon: { type: String, maxlength: 100 },
+    order: { type: Number, default: 0 }
 });
 
 const messageSchema = new mongoose.Schema({
@@ -92,7 +93,11 @@ const messageSchema = new mongoose.Schema({
 
 const settingSchema = new mongoose.Schema({
     title: { type: String, required: true, maxlength: 200 },
-    footer: { type: String, maxlength: 500 }
+    footer: { type: String, maxlength: 500 },
+    primaryLabel: { type: String, maxlength: 48 },
+    primaryPath: { type: String, maxlength: 200 },
+    secondaryLabel: { type: String, maxlength: 48 },
+    secondaryPath: { type: String, maxlength: 200 }
 });
 
 const pdfSchema = new mongoose.Schema({
@@ -100,6 +105,7 @@ const pdfSchema = new mongoose.Schema({
     filename: String,
     contentType: String,
     size: Number,
+    data: { type: Buffer, select: false },
     uploadedAt: { type: Date, default: Date.now }
 });
 

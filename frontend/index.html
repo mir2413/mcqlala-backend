@@ -14,9 +14,9 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg?v=2">
     <link rel="manifest" href="manifest.json">
     <script src="/practice-theme.js?v=1"></script>
-    <link rel="stylesheet" href="/practice.css?v=3"><meta property="og:type" content="website"><meta property="og:title" content="Free MCQ Practice &amp; Custom Mock Tests | MCQLala"><meta property="og:description" content="Choose your subjects and topics to create a free custom test."><meta property="og:url" content="https://www.mcqlala.in/"><meta name="theme-color" content="#0F172A">
+    <link rel="stylesheet" href="/practice.css?v=4"><meta property="og:type" content="website"><meta property="og:title" content="Free MCQ Practice &amp; Custom Mock Tests | MCQLala"><meta property="og:description" content="Choose your subjects and topics to create a free custom test."><meta property="og:url" content="https://www.mcqlala.in/"><meta name="theme-color" content="#0F172A">
     <link rel="stylesheet" href="/subject-directory.css?v=1">
-    <link rel="stylesheet" href="/home-layout.css?v=1">
+    <link rel="stylesheet" href="/home-layout.css?v=2">
     <meta name="twitter:card" content="summary">
     <meta name="twitter:title" content="Free MCQ Practice &amp; Custom Mock Tests | MCQLala">
     <meta name="twitter:description" content="Practice J&amp;K exam MCQs or create a custom test by subject, difficulty and time limit.">
@@ -49,15 +49,16 @@
         gtag('js', new Date());
         gtag('config', 'G-363NS5QTN7');
     </script>
+    <script src="/site-controls.js?v=1" defer></script>
 </head>
 <body class="product-home">
     <nav class="navbar" aria-label="Primary navigation">
         <a class="nav-brand product-brand" href="/">
             <img src="/favicon.svg" alt="" width="34" height="34">
-            <span>MCQLala</span>
+            <span data-site-brand>MCQLala</span>
         </a>
 
-        <ul class="nav-links" id="navLinks">
+        <ul class="nav-links" id="navLinks" data-site-nav>
             <li><a href="/exams">Exams</a></li>
             <li><a href="/subjects">Subjects</a></li>
             <li><a href="/practice/custom-test">Practice</a></li>
@@ -89,8 +90,8 @@
             <h1 id="home-title">Practice free MCQs.<br><em>Build your own test.</em></h1>
             <p class="product-intro">Prepare for JKSSB, JKPSC and other J&amp;K exams. Choose your subjects and topics to make a practice test.</p>
             <div class="practice-actions">
-                <a class="practice-primary" href="#custom-test">Create Your Free Test</a>
-                <a class="practice-secondary" href="/subjects">Explore MCQs</a>
+                <a class="practice-primary" href="#custom-test" data-site-primary>Create Your Free Test</a>
+                <a class="practice-secondary" href="/subjects" data-site-secondary>Explore MCQs</a>
             </div>
             <p class="product-tagline">Your Exam. Your Topics. Your Test.</p>
         </section>
@@ -143,6 +144,7 @@
                 <img src="favicon.svg" alt="MCQLala" class="logo-box" style="margin-bottom:10px;">
                 <h3>mcqlala.in</h3>
                 <p class="brand-desc">Make Every MCQ Count.</p>
+                <p class="brand-desc" data-site-footer>&copy; 2026 MCQLala</p>
 
             </div>
             <div class="footer-col">
@@ -182,7 +184,7 @@
         </form>
     </div>
 
-    <script src="app.js?v=1777000000000&amp;release=stable-home" defer></script>
+    <script src="app.js?v=1777000000000&amp;release=site-controls" defer></script>
 
 
     <script type="module" src="/test-builder.js"></script>

@@ -49,14 +49,15 @@
     gap: 12px 26px;
     padding: 16px max(16px, calc((100% - 1064px) / 2));
 }
-.practice-header nav { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+.practice-header nav { display: flex; min-width: 0; flex-wrap: wrap; gap: 10px 22px; }
+.practice-header nav a, .practice-header [data-site-brand] { min-width: 0; overflow-wrap: anywhere; }
 .practice-header a, .product-brand { color: inherit; font-weight: 700; text-decoration: none; }
 .product-brand { font-size: 1.2rem; color: inherit; }
 .practice-header .product-brand {
     display: inline-flex;
     align-items: center;
     gap: 9px;
-    flex-shrink: 0;
+    max-width: 100%;
 }
 .practice-header .product-brand img { display: block; flex: none; }
 .practice-crumb { color: var(--practice-muted); margin-bottom: 16px; font-size: .9rem; }
@@ -86,6 +87,11 @@
 }
 .practice-section { margin-bottom: 32px; }
 .practice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+.practice-actions [data-site-primary], .practice-actions [data-site-secondary] {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
 .practice-primary, .practice-secondary {
     border: 1px solid transparent;
     border-radius: 9px;
