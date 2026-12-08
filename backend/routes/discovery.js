@@ -7,6 +7,8 @@ const examPages = require('../config/examPages');
 const router = express.Router();
 const origin = 'https://www.mcqlala.in';
 const questionsPerSection = 10;
+const directoryStylesheet = '/subject-directory.css?v=1';
+const catalogScript = '/subject-catalog.js?v=2';
 
 function escapeHtml(value) {
     return String(value ?? '').replace(/[&<>"']/g, character => ({
@@ -52,7 +54,7 @@ function link(href, label) {
     return `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
 }
 
-function renderPage(res, { title, description, path, crumbs, body, indexable, script, stylesheet, panelClass = 'practice-panel', subjectSection = true }) {
+function renderPage(res, { title, description, path, crumbs, body, intro, indexable, script, stylesheet, panelClass = 'practice-panel', subjectSection = true }) {
     const home = { name: 'Home', href: '/' };
     const subjects = { name: 'Subjects', href: '/subjects' };
     const fullCrumbs = subjectSection ? [home, subjects, ...crumbs] : [home, ...crumbs];
@@ -79,7 +81,7 @@ ${script ? `<script type="module" src="${script}"></script>` : ''}</head>
 <button class="practice-secondary" type="button" data-practice-theme-toggle hidden>Light mode</button></header>
 <main class="practice-shell"><nav class="practice-crumb" aria-label="Breadcrumb">
 ${fullCrumbs.map(({ name, href }, index) => index === fullCrumbs.length - 1 ? `<span aria-current="page">${escapeHtml(name)}</span>` : link(href, name)).join(' / ')}
-</nav><section class="${panelClass}"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p>${body}</section></main></body></html>`);
+</nav><section class="${panelClass}">${intro ?? `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p>`}${body}</section></main></body></html>`);
 }
 
 function notFound(res) {
@@ -98,7 +100,43 @@ for (const [path, page] of Object.entries(examPages)) {
     }));
 }
 
-router.get('/api/discovery/catalog', handle(async (req, res) => res.json(await catalog())));
+function countLabel(total, label) {
+    return `${total} ${label}${total === 1 ? '' : 's'}`;
+}
+
+function renderSubjectTile(subject) {
+    const description = subject.description?.trim();
+    const topics = subject.topics.map(topic => `<li>${link(topic.href, topic.name)}</li>`).join('');
+    return `<li class="subject-tile" data-catalog-subject>
+        <a class="subject-tile-main" href="${escapeHtml(subject.href)}">
+            <span class="subject-tile-title" data-catalog-name>${escapeHtml(subject.name)}</span>
+            <span class="directory-arrow" aria-hidden="true"></span>
+            ${description ? `<span class="subject-tile-description">${escapeHtml(description)}</span>` : ''}
+            <span class="directory-count">${countLabel(subject.topics.length, 'topic')}</span>
+        </a>
+        ${topics ? `<details class="subject-preview"><summary>
+            <span class="subject-preview-show">Preview topics</span><span class="subject-preview-hide">Hide topics</span>
+        </summary><ul>${topics}</ul></details>` : ''}
+    </li>`;
+}
+
+function renderSubjectDirectory(subjects) {
+    return `<form class="directory-search" role="search" aria-label="Search the question bank" hidden>
+        <label for="catalog-search">Search the question bank</label>
+        <div class="directory-search-controls">
+            <input id="catalog-search" type="search" placeholder="Search subjects, topics or questions" maxlength="100">
+            <button class="practice-primary" type="submit">Search questions</button>
+        </div>
+    </form>
+    <p data-query-status role="status"></p><ul class="directory-results" data-question-matches></ul>
+    <p class="directory-status" data-catalog-status role="status">${subjects.length ? '' : 'No subjects are available yet.'}</p>
+    <ul class="subject-grid">${subjects.map(renderSubjectTile).join('')}</ul>`;
+}
+
+router.get('/api/discovery/catalog', handle(async (req, res) => {
+    const subjects = await catalog();
+    return req.query.view === 'cards' ? res.type('html').send(renderSubjectDirectory(subjects)) : res.json(subjects);
+}));
 
 router.get('/api/discovery/daily', handle(async (req, res) => {
     const now = new Date();
@@ -121,10 +159,10 @@ router.get('/subjects', handle(async (req, res) => {
     renderPage(res, {
         title: 'Browse Subjects and Topics',
         description: 'Find subjects and topics in the MCQLala question bank and practise MCQs at your own pace.',
-        path: '/subjects', crumbs: [], indexable: true, script: '/subject-catalog.js',
-        body: `<div data-subject-catalog>${subjects.length ? `<ul>${subjects.map(subject =>
-            `<li>${link(subject.href, subject.name)}</li>`).join('')}</ul>` : '<p>No subjects are available yet.</p>'}</div>
-            <p><a class="practice-primary" href="/practice/custom-test">Build a custom test</a></p>`
+        path: '/subjects', crumbs: [], indexable: true, script: catalogScript,
+        stylesheet: directoryStylesheet, panelClass: 'subject-directory',
+        body: `<div data-subject-catalog>${renderSubjectDirectory(subjects)}</div>
+            <div class="practice-actions"><a class="practice-secondary" href="/practice/custom-test">Build a custom test</a></div>`
     });
 }));
 
@@ -163,10 +201,32 @@ router.get('/sitemap-catalog.xml', handle(async (req, res) => {
 router.get('/subjects/:subject', handle(async (req, res) => {
     const subject = (await catalog()).find(item => item.slug === req.params.subject);
     if (!subject) return notFound(res);
+    const counts = await MCQ.aggregate([
+        { $match: { ...publicQuestions, category: subject.name } },
+        { $group: { _id: '$topic', total: { $sum: 1 } } }
+    ]);
+    const questionsByTopic = new Map(counts.map(({ _id, total }) => [_id, total]));
+    const description = subject.description?.trim() || `Explore topic-level practice in ${subject.name}.`;
+    const topicCards = subject.topics.map(topic => {
+        const questions = questionsByTopic.get(topic.name) || 0;
+        return `<li><a class="topic-tile" href="${escapeHtml(topic.href)}">
+            <span class="topic-tile-content">
+                <span class="topic-tile-title">${escapeHtml(topic.name)}</span>
+                <span class="topic-tile-meta">${questions ? countLabel(questions, 'question') : 'No questions yet'}</span>
+            </span>
+            <span class="directory-arrow" aria-hidden="true"></span>
+        </a></li>`;
+    });
     renderPage(res, {
-        title: `${subject.name} MCQ Topics`, description: subject.description || `Explore topic-level practice in ${subject.name}.`,
+        title: `${subject.name} MCQ Topics`, description,
         path: subject.href, crumbs: [{ name: subject.name, href: subject.href }], indexable: false,
-        body: subject.topics.length ? `<ul>${subject.topics.map(topic => `<li>${link(topic.href, topic.name)}</li>`).join('')}</ul>`
+        stylesheet: directoryStylesheet, panelClass: 'subject-directory',
+        intro: `<header class="subject-hero">
+            <p class="directory-count">${countLabel(subject.topics.length, 'topic')}</p>
+            <h1>${escapeHtml(subject.name)}</h1>
+            <p class="subject-hero-description">${escapeHtml(description)}</p>
+        </header>`,
+        body: topicCards.length ? `<h2>Practice topics</h2><ul class="topic-grid">${topicCards.join('')}</ul>`
             : '<p>There are no topics for this subject yet.</p>'
     });
 }));

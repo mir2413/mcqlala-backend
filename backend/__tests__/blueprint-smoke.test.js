@@ -115,6 +115,32 @@ const mongoUri = process.env.MCQLALA_TEST_MONGO_URI;
         expect(daily.body).not.toHaveProperty('correctAnswer');
     });
 
+    test('renders linked subject cards and counts only public questions on topic tiles', async () => {
+        const category = 'Catalog & Review';
+        const topic = 'Sources < Notes';
+        await Subject.create({ name: category, description: 'Source & review practice', topics: [{ name: topic }, { name: 'Empty topic' }] });
+        await MCQ.insertMany([
+            { ...question('Catalog public', 'published'), category, topic },
+            { ...question('Catalog draft', 'draft'), category, topic },
+            { ...question('Catalog reserved', 'exam', true), category, topic }
+        ]);
+
+        const directory = await request(app).get('/subjects').expect(200);
+        expect(directory.text).toContain('class="subject-tile-main" href="/subjects/catalog-review"');
+        expect(directory.text).toContain('Catalog &amp; Review');
+        const markup = await request(app).get('/api/discovery/catalog?view=cards').expect('Content-Type', /html/).expect(200);
+        expect(markup.text).toContain('class="subject-grid"');
+        const data = await request(app).get('/api/discovery/catalog').expect('Content-Type', /json/).expect(200);
+        expect(data.body).toEqual(expect.arrayContaining([expect.objectContaining({ name: category })]));
+
+        const subject = await request(app).get('/subjects/catalog-review').expect(200);
+        expect(subject.text).toContain('class="subject-hero"');
+        expect(subject.text).toContain('href="/mcqs/catalog-review/sources-notes"');
+        expect(subject.text).toContain('Sources &lt; Notes');
+        expect(subject.text).toContain('class="topic-tile-meta">1 question');
+        expect(subject.text).toContain('No questions yet');
+    });
+
     test('paginates public questions and resolves a question link to its section', async () => {
         const path = '/mcqs/fixture-history/fixture-topic';
         const first = await request(app).get(path).expect(200);

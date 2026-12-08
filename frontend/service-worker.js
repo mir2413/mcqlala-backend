@@ -1,6 +1,9 @@
-const CACHE = 'mcqlala-public-v3';
+const CACHE = 'mcqlala-public-v4';
 const OFFLINE_PAGES = new Set(['/', '/subjects', '/practice/custom-test']);
-const ASSETS = ['/practice.css?v=2', '/practice-theme.js?v=1', '/favicon.svg', '/test-builder.js', '/subject-catalog.js', '/practice-api.js'];
+const ASSETS = [
+    '/practice.css?v=2', '/practice-theme.js?v=1', '/subject-directory.css?v=1',
+    '/subject-catalog.js?v=2', '/favicon.svg', '/test-builder.js', '/practice-api.js'
+];
 
 self.addEventListener('install', event => {
     event.waitUntil(caches.open(CACHE).then(cache => cache.addAll([...OFFLINE_PAGES, ...ASSETS])).catch(() => {}));
