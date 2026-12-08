@@ -16,6 +16,14 @@ window.addEventListener('DOMContentLoaded', () => {
             document.getElementById('correctCount').textContent = score;
             document.getElementById('wrongCount').textContent = total - score;
             document.getElementById('accuracyText').textContent = `${percentage.toFixed(2)}%`;
+            const stored = params.get('stored');
+            if (stored === '1' || stored === '0') {
+                const note = document.getElementById('quizHistoryNote');
+                note.hidden = false;
+                note.textContent = stored === '1'
+                    ? 'This quiz is saved in My Learning.'
+                    : 'Sign in before your next quiz to save its result in My Learning.';
+            }
 
             let message = '';
             if (percentage >= 80) {

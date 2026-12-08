@@ -73,6 +73,7 @@ const scoreSchema = new mongoose.Schema({
     answers: [Number],
     timeTaken: Number,
     examMode: { type: String, default: 'none', maxlength: 50 },
+    practiceKey: String,
     createdAt: { type: Date, default: Date.now }
 });
 
@@ -123,6 +124,7 @@ const badgeSchema = new mongoose.Schema({
 });
 
 scoreSchema.index({ userId: 1, createdAt: -1 });
+scoreSchema.index({ practiceKey: 1 }, { unique: true, sparse: true });
 scoreSchema.index({ topic: 1, percentage: -1 });
 mcqSchema.index({ category: 1, topic: 1 });
 mcqSchema.index({ editorialKey: 1 }, { unique: true, sparse: true });

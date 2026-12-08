@@ -34,7 +34,9 @@ router.get('/catalog', handle(async (req, res) => {
 }));
 
 router.get('/history', auth, handle(async (req, res) => {
-    const attempts = await Attempt.find({ userId: req.user._id }).sort({ startedAt: -1 }).limit(30).lean();
+    const attempts = await Attempt.find({ userId: req.user._id })
+        .select('config.mode config.penalty questions.category questions.topic questions.correctAnswer answers.choice startedAt expiresAt submittedAt')
+        .sort({ startedAt: -1, _id: -1 }).limit(30).lean();
     res.json(attempts.map(attempt => ({
         id: String(attempt._id),
         mode: attempt.config.mode,
@@ -44,6 +46,30 @@ router.get('/history', auth, handle(async (req, res) => {
         submittedAt: attempt.submittedAt,
         result: attempt.submittedAt ? summarize(attempt) : null
     })));
+}));
+
+router.post('/:id/save', auth, handle(async (req, res) => {
+    const { id } = req.params;
+    if (!/^[a-f\d]{24}$/i.test(id)) return res.status(404).json({ message: 'Test attempt not found.' });
+
+    const owner = { _id: id, userId: req.user._id };
+    const token = req.cookies['mcqlala-attempt'];
+    const saved = token && await Attempt.findOneAndUpdate({
+        _id: id,
+        userId: null,
+        guestHash: hash(token),
+        submittedAt: { $ne: null },
+        removeAt: { $gt: new Date() }
+    }, { $set: { userId: owner.userId }, $unset: { guestHash: '', removeAt: '' } });
+
+    if (!saved && !await Attempt.exists(owner)) {
+        return res.status(404).json({ message: 'This completed guest test is unavailable in this browser.' });
+    }
+    res.clearCookie('mcqlala-attempt', {
+        httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production',
+        path: `/api/attempts/${id}`
+    });
+    res.json({ saved: true });
 }));
 
 router.post('/', (req, res, next) => req.cookies.jwt ? auth(req, res, next) : next(), handle(async (req, res) => {

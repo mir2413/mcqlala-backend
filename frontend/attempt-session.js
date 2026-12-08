@@ -225,7 +225,35 @@ function renderResults(focusHeading) {
     const weakest = result.topics.filter(topic => topic.correct < topic.total)
         .sort((a, b) => a.correct / a.total - b.correct / b.total)[0];
     const review = element('h3', 'Review questions');
-    results.replaceChildren(title, stats, counts, topicsHeading, topics);
+    const actions = document.createElement('div');
+    actions.className = 'practice-actions';
+    const learning = element('a', 'My Learning');
+    learning.href = '/dashboard';
+    learning.className = 'practice-secondary';
+    if (attempt.guest) {
+        const save = element('button', 'Save to My Learning');
+        save.type = 'button';
+        save.className = 'practice-primary';
+        save.addEventListener('click', async () => {
+            save.disabled = true;
+            try {
+                await api(`${endpoint}/save`, 'POST');
+                attempt.guest = false;
+                status.textContent = 'Test saved to My Learning.';
+                renderResults(true);
+            } catch (error) {
+                if (error.status === 401) {
+                    location.href = '/login.html?' + new URLSearchParams({ next: 'attempt', id });
+                    return;
+                }
+                status.textContent = error.message;
+                save.disabled = false;
+            }
+        });
+        actions.append(save);
+    }
+    actions.append(learning);
+    results.replaceChildren(title, stats, counts, actions, topicsHeading, topics);
     if (weakest) results.append(element('p', `Review ${weakest.topic} in ${weakest.category}, then try a new test on that topic.`));
     results.append(review, ...attempt.questions.map((question, position) => {
         const details = document.createElement('details');

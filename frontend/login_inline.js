@@ -38,8 +38,12 @@
                         localStorage.setItem('username', data.username);
                         localStorage.setItem('email', data.email);
                         localStorage.setItem('isAdmin', data.isAdmin);
-                        const next = new URLSearchParams(window.location.search).get('next');
-                        window.location.href = next === 'dashboard' ? '/dashboard' : '/';
+                        const params = new URLSearchParams(window.location.search);
+                        const next = params.get('next');
+                        const attempt = params.get('id') || '';
+                        window.location.href = next === 'attempt' && /^[a-f\d]{24}$/i.test(attempt)
+                            ? '/practice/attempt?id=' + attempt
+                            : next === 'dashboard' ? '/dashboard' : '/';
                     } else {
                         if (typeof showToast === 'function') { showToast(data.message || 'Login failed', 'error'); } else { alert(data.message || 'Login failed'); }
                     }

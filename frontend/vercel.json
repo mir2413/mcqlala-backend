@@ -2,7 +2,8 @@
   "redirects": [
     { "source": "/index.html", "destination": "/", "statusCode": 301 },
     { "source": "/subjects.html", "destination": "/subjects", "statusCode": 301 },
-    { "source": "/custom-test.html", "destination": "/practice/custom-test", "statusCode": 301 }
+    { "source": "/custom-test.html", "destination": "/practice/custom-test", "statusCode": 301 },
+    { "source": "/profile.html", "destination": "/dashboard", "statusCode": 302 }
   ],
   "rewrites": [
     { "source": "/subjects", "destination": "https://mcqlala-backend-1.onrender.com/subjects" },

@@ -104,6 +104,7 @@ function attemptView(attempt) {
     const submitted = Boolean(attempt.submittedAt);
     return {
         id: String(attempt._id),
+        guest: Boolean(attempt.guestHash),
         serverNow: new Date(),
         config: attempt.config,
         startedAt: attempt.startedAt,

@@ -8,7 +8,7 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <script src="/practice-theme.js?v=1"></script>
     <link rel="stylesheet" href="/practice.css?v=4">
-    <script type="module" src="/learning-history.js"></script>
+    <script type="module" src="/learning-history.js?v=2"></script>
     <script src="/site-controls.js?v=1" defer></script>
 </head>
 <body class="practice-page">
@@ -23,11 +23,18 @@
         <nav class="practice-crumb" aria-label="Breadcrumb"><a href="/">Home</a> / <span aria-current="page">My Learning</span></nav>
         <section class="practice-panel">
             <h1>My Learning</h1>
-            <p>Review the custom tests you've taken while signed in or reopen a recent attempt.</p>
-        <p data-history-status role="status">Loading test history…</p>
-        <div data-history-summary></div>
-        <ul data-history></ul>
-        <div class="practice-actions"><a class="practice-primary" href="/practice/custom-test">Create a test</a><a class="practice-secondary" href="/profile.html">My profile</a></div>
+            <p data-learning-account hidden></p>
+            <p data-history-status role="status">Loading your test history…</p>
+            <div data-history-summary hidden></div>
+            <div class="practice-actions"><a class="practice-primary" href="/practice/custom-test">Create a test</a></div>
+        </section>
+        <section class="practice-panel" data-completed-tests hidden>
+            <h2>Recent results</h2>
+            <ul data-history></ul>
+        </section>
+        <section class="practice-panel" data-open-tests hidden>
+            <h2>Unsubmitted custom tests</h2>
+            <ul data-resumable></ul>
         </section>
     </main>
 </body>

@@ -116,7 +116,7 @@ function checkAuth() {
     console.log('checkAuth() called');
     
     // Pages that require login
-    const protectedPages = ['admin.html', 'profile.html'];
+    const protectedPages = ['admin.html'];
 
     // Only redirect if NOT logged in AND trying to access a protected page
     if (!isLogged && protectedPages.includes(page)) {
@@ -350,43 +350,6 @@ async function resetPassword(token, password) {
     }
 }
 
-window.loadProfileStats = async function() {
-    const user = getCurrentUser();
-    if (!user.userId) {
-        window.location.href = 'login.html';
-        return;
-    }
-
-    document.getElementById('profileUsername').textContent = user.username;
-
-    try {
-        const res = await fetch(`${API_BASE_URL}/scores/user/${user.userId}`);
-        if (!res.ok) throw new Error('Failed to load scores');
-        const scores = await res.json();
-
-        // Calculate Stats
-        const totalQuizzes = scores.length;
-        const avgScore = totalQuizzes > 0 
-            ? (scores.reduce((acc, curr) => acc + curr.percentage, 0) / totalQuizzes).toFixed(1) 
-            : 0;
-
-        document.getElementById('totalQuizzes').textContent = totalQuizzes;
-        document.getElementById('avgScore').textContent = avgScore + '%';
-
-        // Render History Table
-        const tbody = document.getElementById('quizHistoryBody');
-        tbody.innerHTML = scores.map(s => `
-            <tr>
-                <td>${sanitizeHTML(s.topic || 'General')}</td>
-                <td>${sanitizeHTML(new Date(s.submittedAt).toLocaleDateString())}</td>
-                <td><span style="font-weight:bold; color: ${s.percentage >= 50 ? '#21cc12' : '#ff6b6b'}">${s.percentage.toFixed(0)}%</span></td>
-            </tr>
-        `).join('') || '<tr><td colspan="3">No quizzes taken yet.</td></tr>';
-
-    } catch (e) { console.error('Error loading stats:', e); }
-};
-
-// Settings Functions
 // FIX: Ensure Start Quiz functions are available globally
 // This fixes issues where the button functions might be undefined
 window.startSelectedQuiz = function() {

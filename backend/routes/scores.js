@@ -1,8 +1,58 @@
 const express = require('express');
 const router = express.Router();
-const { Score, Badge } = require('../models');
+const { Score, Badge, MCQ } = require('../models');
 const { getDbStatus } = require('../config/database');
 const { auth } = require('../middleware/auth');
+const { publicQuestions } = require('../utils/questionBank');
+
+const topicPracticeMode = 'topic-practice';
+
+function practiceResult(score) {
+    return { score: score.score, totalQuestions: score.totalQuestions, percentage: score.percentage };
+}
+
+router.post('/scores/practice', auth, async (req, res) => {
+    const { completionId, answers } = req.body || {};
+    const validId = typeof completionId === 'string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(completionId);
+    if (!validId || !Array.isArray(answers) || !answers.length || answers.length > 5000 ||
+        answers.some(answer => typeof answer?.id !== 'string' || !/^[a-f\d]{24}$/i.test(answer.id) ||
+            !Number.isInteger(answer.choice) || answer.choice < -1)) {
+        return res.status(400).json({ message: 'Invalid quiz responses.' });
+    }
+
+    const ids = answers.map(answer => answer.id.toLowerCase());
+    if (new Set(ids).size !== ids.length) return res.status(400).json({ message: 'Quiz responses must have distinct questions.' });
+
+    const userId = String(req.user._id);
+    const practiceKey = userId + ':' + completionId.toLowerCase();
+    try {
+        const existing = await Score.findOne({ practiceKey }).lean();
+        if (existing) return res.json(practiceResult(existing));
+        const questions = await MCQ.find({ ...publicQuestions, _id: { $in: ids } })
+            .select('category topic options correctAnswer').lean();
+        const inventory = new Map(questions.map(question => [String(question._id), question]));
+        if (questions.length !== answers.length || answers.some(({ choice }, index) => choice >= inventory.get(ids[index]).options.length)) {
+            return res.status(409).json({ message: 'Some quiz questions changed. Reload the quiz to try again.' });
+        }
+
+        const score = answers.reduce((correct, { choice }, index) => correct + Number(choice === inventory.get(ids[index]).correctAnswer), 0);
+        const first = questions[0];
+        const mixed = questions.some(question => question.category !== first.category || question.topic !== first.topic);
+        const record = {
+            userId, username: req.user.username,
+            topic: mixed ? 'Mixed-topic quiz' : first.topic,
+            category: mixed ? '' : first.category,
+            score, totalQuestions: answers.length, percentage: 100 * score / answers.length,
+            examMode: topicPracticeMode
+        };
+        const saved = await Score.findOneAndUpdate({ practiceKey }, { $setOnInsert: record }, {
+            upsert: true, new: true, runValidators: true
+        }).lean();
+        res.json(practiceResult(saved));
+    } catch (error) {
+        res.status(500).json({ message: 'Could not save your quiz. You can submit it again.' });
+    }
+});
 
 router.post('/scores', auth, async (req, res) => {
     const { topic, score, totalQuestions, percentage } = req.body;
@@ -41,13 +91,13 @@ router.post('/scores', auth, async (req, res) => {
 router.get('/scores/user/:userId', auth, async (req, res) => {
     if (String(req.user._id) !== req.params.userId) return res.status(403).json({ message: 'Access denied.' });
     if (!getDbStatus()) {
-        return res.json([]);
+        return res.status(503).json({ message: 'Quiz history is temporarily unavailable.' });
     }
     try {
         const userScores = await Score.find({ userId: req.params.userId }).sort({ createdAt: -1 }).limit(100);
         res.json(userScores);
     } catch (err) {
-        res.json([]);
+        res.status(503).json({ message: 'Quiz history is temporarily unavailable.' });
     }
 });
 
@@ -98,7 +148,7 @@ router.get('/leaderboard/:topic', async (req, res) => {
     }
     try {
         const topic = decodeURIComponent(req.params.topic);
-        const topicScores = await Score.find({ topic })
+        const topicScores = await Score.find({ topic, examMode: { $ne: topicPracticeMode } })
             .sort({ percentage: -1 }).limit(10)
             .select('username score totalQuestions percentage createdAt');
         const formattedScores = topicScores.map(s => ({

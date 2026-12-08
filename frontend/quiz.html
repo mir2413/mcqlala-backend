@@ -80,13 +80,15 @@
             <!-- CBT Controls (for custom quizzes) -->
             <div class="cbt-controls" id="cbtControls" style="display: none;">
                 <button id="cbtPrevBtn" class="btn-secondary"><i class="fa-solid fa-arrow-left"></i> Previous</button>
-                <button id="cbtSubmitBtn" class="btn-primary" style="background: #22c55e;" onclick="window.backupSubmitQuiz ? window.backupSubmitQuiz() : submitQuiz();"><i class="fa-solid fa-check"></i> Submit Quiz</button>
+                <button id="cbtSubmitBtn" class="btn-primary" style="background: #22c55e;"><i class="fa-solid fa-check"></i> Submit Quiz</button>
                 <button id="cbtNextBtn" class="btn-secondary">Next <i class="fa-solid fa-arrow-right"></i></button>
             </div>
 
             <div class="quiz-actions" id="quizActions" style="display: none;">
+                <button id="topicSubmitBtn" type="button" class="submit-btn" hidden>Submit Quiz</button>
                 <button data-onclick="goHome" class="btn-secondary"><i class="fa-solid fa-home"></i> Home</button>
             </div>
+            <p id="quizSaveStatus" role="status"></p>
         </div>
     </div>
 
@@ -144,6 +146,6 @@
 
 <script src="app.js?v=1777000000000" defer></script>
     
-    <script src="quiz_inline.js?v=1774412000000"></script>
+    <script src="quiz_inline.js?v=1796745600000"></script>
 </body>
 </html>

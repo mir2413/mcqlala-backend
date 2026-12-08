@@ -10,6 +10,8 @@
         let perQuestionTimer = null;
         let currentQuestionStartTime = 0;
         let customQuizConfig = null;
+        let submittingQuiz = false;
+        let completionId;
 
         function escapeHtml(text) {
             if (typeof text !== 'string') return text || '';
@@ -33,30 +35,6 @@
         function scrollToTop() {
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
-
-        // Backup submit handler - ensure submit works even if event listener fails
-        window.backupSubmitQuiz = function() {
-            if (quizData.length === 0) {
-                showToast('No questions loaded. Please refresh the page.', 'error');
-                return;
-            }
-            
-            let score = 0;
-            quizData.forEach((question, index) => {
-                if (selectedAnswers[index] === parseInt(question.correctAnswer)) {
-                    score++;
-                }
-            });
-
-            const percentage = quizData.length > 0 ? (score / quizData.length) * 100 : 0;
-            
-            if (customQuizConfig && customQuizConfig.isCustomQuiz) {
-                sessionStorage.setItem('lastQuizConfig', JSON.stringify(customQuizConfig));
-            }
-            
-            sessionStorage.removeItem('customQuizConfig');
-            window.location.href = `results.html?score=${score}&total=${quizData.length}&percentage=${percentage.toFixed(2)}&topic=${encodeURIComponent(topic)}&category=${encodeURIComponent(category)}`;
-        };
 
         window.addEventListener('DOMContentLoaded', async () => {
             const params = new URLSearchParams(window.location.search);
@@ -166,6 +144,9 @@
 
             await loadQuestions();
             if (quizData.length > 0) {
+                const topicSubmit = document.getElementById('topicSubmitBtn');
+                topicSubmit.hidden = Boolean(customQuizConfig?.isCustomQuiz);
+                topicSubmit.addEventListener('click', cbtSubmitQuiz);
                 displayPage();
                 populatePageJump();
                 
@@ -617,31 +598,48 @@ setTimeout(() => {
         }
         
         async function submitQuiz() {
-            // Calculate score
-            let score = 0;
-            const answers = [];
-            
-            quizData.forEach((question, index) => {
-                const selectedOption = selectedAnswers[index];
-                answers.push(selectedOption);
-                
-                if (selectedOption === parseInt(question.correctAnswer)) {
-                    score++;
-                }
-            });
+            if (submittingQuiz || !quizData.length) return;
+            const status = document.getElementById('quizSaveStatus');
+            const buttons = [document.getElementById('topicSubmitBtn'), document.getElementById('cbtSubmitBtn')];
+            submittingQuiz = true;
+            buttons.forEach(button => { button.disabled = true; });
+            status.textContent = 'Submitting your quiz…';
 
-            const percentage = quizData.length > 0 ? (score / quizData.length) * 100 : 0;
-            
-            // Save config for retake BEFORE clearing (use the in-memory variable)
-            if (customQuizConfig && customQuizConfig.isCustomQuiz) {
-                sessionStorage.setItem('lastQuizConfig', JSON.stringify(customQuizConfig));
+            const answers = quizData.map((question, index) => ({
+                id: question._id, choice: selectedAnswers[index] ?? -1
+            }));
+            try {
+                completionId ||= crypto.randomUUID();
+                const response = await fetch(`${API_BASE_URL}/scores/practice`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ completionId, answers })
+                });
+                let result;
+                if (response.ok) {
+                    result = await response.json();
+                } else if (response.status === 401) {
+                    const score = answers.reduce((total, answer, index) => total + Number(answer.choice === Number(quizData[index].correctAnswer)), 0);
+                    result = { score, totalQuestions: quizData.length, percentage: 100 * score / quizData.length };
+                } else {
+                    const error = await response.json().catch(() => ({}));
+                    throw new Error(error.message || 'Could not save the quiz. Try submitting again.');
+                }
+                if (customQuizConfig?.isCustomQuiz) {
+                    sessionStorage.setItem('lastQuizConfig', JSON.stringify(customQuizConfig));
+                }
+                sessionStorage.removeItem('customQuizConfig');
+                const params = new URLSearchParams({
+                    score: result.score, total: result.totalQuestions, percentage: result.percentage.toFixed(2),
+                    stored: response.ok ? '1' : '0', topic, category
+                });
+                window.location.href = 'results.html?' + params;
+            } catch (error) {
+                status.textContent = error.message;
+                showToast(status.textContent, 'error');
+                submittingQuiz = false;
+                buttons.forEach(button => { button.disabled = false; });
             }
-            
-            // Clear session storage
-            sessionStorage.removeItem('customQuizConfig');
-            
-            // Redirect to results page with score data (no database save)
-            window.location.href = `results.html?score=${score}&total=${quizData.length}&percentage=${percentage.toFixed(2)}&topic=${encodeURIComponent(topic)}&category=${encodeURIComponent(category)}`;
         }
 
         function goHome() {

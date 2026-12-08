@@ -6,12 +6,13 @@ const jwt = require('jsonwebtoken');
 
 process.env.JWT_SECRET = 'mcqlala-local-smoke-secret';
 
-const { MCQ, Subject, User, Attempt } = require('../models');
+const { MCQ, Subject, User, Attempt, Score } = require('../models');
 const { connectDB } = require('../config/database');
 const { csrfSecretMiddleware, csrfProtection, csrfTokens, sanitizeInput } = require('../middleware/auth');
 const attemptRouter = require('../routes/attempts');
 const discoveryRouter = require('../routes/discovery');
 const mcqRouter = require('../routes/mcqs');
+const scoreRouter = require('../routes/scores');
 const mongoUri = process.env.MCQLALA_TEST_MONGO_URI;
 
 (mongoUri ? describe : describe.skip)('Blueprint smoke tests with a local MongoDB fixture', () => {
@@ -20,6 +21,7 @@ const mongoUri = process.env.MCQLALA_TEST_MONGO_URI;
     app.get('/api/csrf-token', (req, res) => res.json({ csrfToken: csrfTokens.create(req.csrfSecret) }));
     app.use('/api/mcqs', mcqRouter);
     app.use('/api/attempts', attemptRouter);
+    app.use('/api', scoreRouter);
     app.use(discoveryRouter);
     const options = {
         mode: 'exam', count: 10, minutes: 15, difficulty: 'mixed', penalty: 0.25,
@@ -47,7 +49,7 @@ const mongoUri = process.env.MCQLALA_TEST_MONGO_URI;
         process.env.MONGODB_URI = `${mongoUri}/mcqlala_fixture_${new mongoose.Types.ObjectId()}?serverSelectionTimeoutMS=3000`;
         process.env.CUSTOM_TESTS_ENABLED = 'true';
         await connectDB();
-        await Promise.all([MCQ.init(), Attempt.init(), User.init()]);
+        await Promise.all([MCQ.init(), Attempt.init(), User.init(), Score.init()]);
         [member, anotherMember, admin] = await User.create([
             { username: 'learner', email: 'learner@example.test', password: 'fixture' },
             { username: 'another', email: 'another@example.test', password: 'fixture' },
@@ -90,8 +92,12 @@ const mongoUri = process.env.MCQLALA_TEST_MONGO_URI;
         const { body: attempt } = await learner.post('/api/attempts').set('X-CSRF-Token', csrf.csrfToken)
             .send({ ...options, mode: 'practice' }).expect(201);
         await session(anotherMember).get(`/api/attempts/${attempt.id}`).expect(404);
+        await learner.put(`/api/attempts/${attempt.id}/answer`).set('X-CSRF-Token', csrf.csrfToken)
+            .send({ index: 0, choice: 1, review: false, revision: 0 }).expect(200);
+        await learner.post(`/api/attempts/${attempt.id}/submit`).set('X-CSRF-Token', csrf.csrfToken).expect(200);
         const history = await learner.get('/api/attempts/history').expect(200);
         expect(history.body[0].id).toBe(attempt.id);
+        expect(history.body[0].result.correct + history.body[0].result.incorrect).toBe(1);
         await request(app).get(`/api/mcqs/${reserved.id}`).expect(404);
         await request(app).get(`/api/mcqs/${draft.id}`).expect(404);
         const reviewer = session(admin);
@@ -99,6 +105,53 @@ const mongoUri = process.env.MCQLALA_TEST_MONGO_URI;
         await reviewer.put(`/api/mcqs/${draft.id}`).set('X-CSRF-Token', body.csrfToken)
             .send({ version: 0, editorialStatus: 'published' }).expect(200);
         await request(app).get(`/api/mcqs/${draft.id}`).expect(200);
+    });
+
+    test('moves a completed guest test to the signed-in account only from its original browser', async () => {
+        const guest = session();
+        const { body: csrf } = await guest.get('/api/csrf-token').expect(200);
+        const token = csrf.csrfToken;
+        const { body: attempt } = await guest.post('/api/attempts').set('X-CSRF-Token', token).send(options).expect(201);
+        const path = `/api/attempts/${attempt.id}`;
+        expect(attempt.guest).toBe(true);
+        await guest.post(path + '/submit').set('X-CSRF-Token', token).expect(200);
+        await guest.post(path + '/save').set('X-CSRF-Token', token).expect(401);
+
+        const stranger = session(anotherMember);
+        const { body: strangerCsrf } = await stranger.get('/api/csrf-token').expect(200);
+        await stranger.post(path + '/save').set('X-CSRF-Token', strangerCsrf.csrfToken).expect(404);
+
+        const ownerJwt = jwt.sign({ userId: String(anotherMember._id) }, process.env.JWT_SECRET);
+        guest.set('Cookie', 'jwt=' + ownerJwt);
+        await guest.post(path + '/save').set('X-CSRF-Token', token).expect(200);
+        await guest.post(path + '/save').set('X-CSRF-Token', token).expect(200);
+        await session(member).get(path).expect(404);
+        const saved = await Attempt.findById(attempt.id).lean();
+        expect(String(saved.userId)).toBe(String(anotherMember._id));
+        expect(saved).not.toHaveProperty('removeAt');
+        expect(saved).not.toHaveProperty('guestHash');
+        const history = await guest.get('/api/attempts/history').expect(200);
+        expect(history.body).toEqual([expect.objectContaining({ id: attempt.id, result: expect.any(Object) })]);
+    });
+
+    test('grades a submitted topic quiz once and keeps it in private history', async () => {
+        const practiceQuestion = await MCQ.findOne({ question: 'Public fixture 0' }).lean();
+        const learner = session(member);
+        const { body: csrf } = await learner.get('/api/csrf-token').expect(200);
+        const submit = body => learner.post('/api/scores/practice').set('X-CSRF-Token', csrf.csrfToken).send(body);
+        const completionId = '15ee2f71-8720-4e5d-bed5-c06f20c7e0d8';
+        const responses = [{ id: String(practiceQuestion._id), choice: practiceQuestion.correctAnswer }];
+        const expected = { score: 1, totalQuestions: 1, percentage: 100 };
+        await submit({ completionId, answers: responses, score: 999 }).expect(200, expected);
+        await submit({ completionId, answers: responses }).expect(200, expected);
+        await submit({ completionId: '25ee2f71-8720-4e5d-bed5-c06f20c7e0d8', answers: [{ id: String(reserved._id), choice: 1 }] }).expect(409);
+
+        const path = '/api/scores/user/' + member._id;
+        const history = await learner.get(path).expect(200);
+        expect(history.body).toEqual([expect.objectContaining({ ...expected, topic: practiceQuestion.topic })]);
+        await session(anotherMember).get(path).expect(403);
+        const leaderboard = await request(app).get('/api/leaderboard/' + encodeURIComponent(practiceQuestion.topic)).expect(200);
+        expect(leaderboard.body).toEqual([]);
     });
 
     test('renders canonical collections and the daily question from approved inventory', async () => {
