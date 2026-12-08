@@ -128,7 +128,9 @@
                     </div>
                 </div>
 
-                <button type="button" id="submitMCQBtn" class="btn-primary" style="width: 100%; padding: 12px; margin-top: 20px;" data-onclick="submitMCQ"><i class="fa-solid fa-plus"></i> Add MCQ</button>
+                <p><label><input type="checkbox" id="examOnly"> Reserve for exam mode</label></p>
+                <p>New questions are saved as drafts. Review and approve them in All Questions.</p>
+                <button type="button" id="submitMCQBtn" class="btn-primary" style="width: 100%; padding: 12px; margin-top: 20px;" data-onclick="submitMCQ"><i class="fa-solid fa-plus"></i> Save Draft</button>
             </form>
         </div>
 
@@ -177,6 +179,15 @@
                     <div>
                         <label for="viewEditExplanation">Explanation</label>
                         <textarea id="viewEditExplanation" style="padding: 10px; border: 1px solid var(--border); border-radius: 4px; min-height: 60px; width: 100%;"></textarea>
+                        <label for="viewEditSource">Source or rights note</label>
+                        <input type="text" id="viewEditSource" maxlength="1000">
+                        <label for="viewEditStatus">Editorial status</label>
+                        <select id="viewEditStatus">
+                            <option value="">Keep existing legacy visibility</option>
+                            <option value="draft">Save as draft</option>
+                            <option value="published">Approve for publication</option>
+                        </select>
+                        <p id="viewEditAudience"></p>
                     </div>
                 </div>
                 <div style="display: flex; gap: 10px; margin-top: 15px;">
@@ -189,6 +200,8 @@
                 <input type="text" id="searchMCQ" name="searchMCQ" placeholder="Search questions..." style="padding: 10px; border: 1px solid var(--border); border-radius: 4px; flex: 1; min-width: 250px;">
                 <select id="filterCategory" name="filterCategory" style="padding: 10px; border: 1px solid var(--border); border-radius: 4px; min-width: 200px;"><option value="">All Categories</option></select>
                 <select id="filterTopic" name="filterTopic" style="padding: 10px; border: 1px solid var(--border); border-radius: 4px; min-width: 200px;"><option value="">All Topics</option></select>
+                <label for="filterEditorialStatus">Editorial status</label>
+                <select id="filterEditorialStatus"><option value="">All statuses</option><option value="draft">Draft</option><option value="published">Public practice</option><option value="exam">Exam mode</option></select>
             </div>
             <div style="margin-bottom: 15px; display: flex; gap: 10px; align-items: center;">
                 <button data-onclick="deleteSelectedMCQs" class="delete-btn" style="padding: 8px 15px; font-size: 14px;"><i class="fa-solid fa-trash"></i> Delete Selected</button>
@@ -209,7 +222,7 @@
         <!-- Bulk Upload Tab -->
         <div id="bulk-upload" class="tab-content">
             <h3>Bulk Upload MCQs</h3>
-            <p>Upload a CSV file with the following columns: <code>Category, Topic, Question, Option1, Option2, Option3, Option4, CorrectAnswerIndex, Difficulty, Explanation</code></p>
+            <p>Upload a CSV file with these columns: <code>Category, Topic, Question, Option1, Option2, Option3, Option4, CorrectAnswerIndex, Difficulty, Explanation, Source</code>. Valid rows are saved as drafts.</p>
             <p><small>Note: CorrectAnswerIndex should be 0 for Option1, 1 for Option2, etc.</small></p>
             
             <div style="margin: 20px 0; padding: 20px; border: 2px dashed var(--border); border-radius: 10px; text-align: center;">
@@ -398,6 +411,6 @@
     <script src="papaparse.min.js?v=1774347106158"></script>
     <script src="app.js?v=1777000000000" defer></script>
     
-    <script src="admin_inline.js?v=1783000000000"></script>
+    <script src="admin_inline.js?v=1796688000000"></script>
 </body>
 </html>

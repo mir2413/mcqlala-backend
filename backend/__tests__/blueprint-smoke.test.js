@@ -1,0 +1,117 @@
+const express = require('express');
+const cookieParser = require('cookie-parser');
+const mongoose = require('mongoose');
+const request = require('supertest');
+const jwt = require('jsonwebtoken');
+
+process.env.JWT_SECRET = 'mcqlala-local-smoke-secret';
+
+const { MCQ, Subject, User, Attempt } = require('../models');
+const { connectDB } = require('../config/database');
+const { csrfSecretMiddleware, csrfProtection, csrfTokens, sanitizeInput } = require('../middleware/auth');
+const attemptRouter = require('../routes/attempts');
+const discoveryRouter = require('../routes/discovery');
+const mcqRouter = require('../routes/mcqs');
+const mongoUri = process.env.MCQLALA_TEST_MONGO_URI;
+
+(mongoUri ? describe : describe.skip)('Blueprint smoke tests with a local MongoDB fixture', () => {
+    const app = express();
+    app.use(express.json(), cookieParser(), csrfSecretMiddleware, csrfProtection, sanitizeInput);
+    app.get('/api/csrf-token', (req, res) => res.json({ csrfToken: csrfTokens.create(req.csrfSecret) }));
+    app.use('/api/mcqs', mcqRouter);
+    app.use('/api/attempts', attemptRouter);
+    app.use(discoveryRouter);
+    const options = {
+        mode: 'exam', count: 10, minutes: 15, difficulty: 'mixed', penalty: 0.25,
+        topics: [{ category: 'Fixture History', topic: 'Fixture Topic' }]
+    };
+    let member;
+    let anotherMember;
+    let admin;
+    let reserved;
+    let draft;
+
+    function session(user) {
+        const agent = request.agent(app);
+        if (user) agent.set('Cookie', `jwt=${jwt.sign({ userId: String(user._id) }, process.env.JWT_SECRET)}`);
+        return agent;
+    }
+
+    const question = (text, status, examOnly = false) => ({
+        ...options.topics[0], question: text, options: ['One', 'Two'], correctAnswer: 1, explanation: 'Fixture explanation.',
+        source: 'Synthetic local fixture', editorialStatus: status, examOnly, reviewedAt: new Date(0)
+    });
+
+    beforeAll(async () => {
+        if (!/^mongodb:\/\/127\.0\.0\.1:\d+$/.test(mongoUri)) throw new Error('Use a dedicated loopback MongoDB server.');
+        process.env.MONGODB_URI = `${mongoUri}/mcqlala_fixture_${new mongoose.Types.ObjectId()}?serverSelectionTimeoutMS=3000`;
+        process.env.CUSTOM_TESTS_ENABLED = 'true';
+        await connectDB();
+        await Promise.all([MCQ.init(), Attempt.init(), User.init()]);
+        [member, anotherMember, admin] = await User.create([
+            { username: 'learner', email: 'learner@example.test', password: 'fixture' },
+            { username: 'another', email: 'another@example.test', password: 'fixture' },
+            { username: 'reviewer', email: 'reviewer@example.test', password: 'fixture', isAdmin: true }
+        ]);
+        await Subject.create({ name: 'Fixture History', topics: [{ name: 'Fixture Topic' }] });
+        const exam = await MCQ.insertMany(Array.from({ length: 10 }, (_, index) => question(`Private fixture ${index}`, 'exam', true)));
+        reserved = exam[0];
+        draft = await MCQ.create(question('Draft fixture', 'draft'));
+        await MCQ.insertMany(Array.from({ length: 10 }, (_, index) => question(`Public fixture ${index}`, 'published')));
+    });
+
+    afterAll(async () => {
+        await mongoose.disconnect();
+    });
+
+    test('saves guest responses against MongoDB, preserves snapshots and grades once', async () => {
+        const guest = session();
+        const { body } = await guest.get('/api/csrf-token').expect(200);
+        const token = body.csrfToken;
+        const { body: started } = await guest.post('/api/attempts').set('X-CSRF-Token', token).send(options).expect(201);
+        expect(started.questions).toHaveLength(10);
+        expect(started.questions.every(item => item.correctAnswer === undefined)).toBe(true);
+        const path = `/api/attempts/${started.id}`;
+        await guest.put(`${path}/answer`).set('X-CSRF-Token', token).send({ index: 0, choice: 1, review: true, revision: 0 }).expect(200);
+        await request(app).get(path).expect(401);
+        const resumed = await guest.get(path).expect(200);
+        expect(resumed.body.answers[0]).toEqual({ choice: 1, review: true, revision: 1 });
+        const original = started.questions[0].question;
+        await MCQ.updateOne({ question: original }, { $set: { correctAnswer: 0 } });
+        const first = await guest.post(`${path}/submit`).set('X-CSRF-Token', token).expect(200);
+        const second = await guest.post(`${path}/submit`).set('X-CSRF-Token', token).expect(200);
+        expect(first.body.result).toMatchObject({ score: 1, correct: 1, unattempted: 9 });
+        expect(second.body.submittedAt).toBe(first.body.submittedAt);
+    });
+
+    test('enforces authenticated history ownership and editorial visibility', async () => {
+        const learner = session(member);
+        const { body: csrf } = await learner.get('/api/csrf-token').expect(200);
+        const { body: attempt } = await learner.post('/api/attempts').set('X-CSRF-Token', csrf.csrfToken)
+            .send({ ...options, mode: 'practice' }).expect(201);
+        await session(anotherMember).get(`/api/attempts/${attempt.id}`).expect(404);
+        const history = await learner.get('/api/attempts/history').expect(200);
+        expect(history.body[0].id).toBe(attempt.id);
+        await request(app).get(`/api/mcqs/${reserved.id}`).expect(404);
+        await request(app).get(`/api/mcqs/${draft.id}`).expect(404);
+        const reviewer = session(admin);
+        const { body } = await reviewer.get('/api/csrf-token').expect(200);
+        await reviewer.put(`/api/mcqs/${draft.id}`).set('X-CSRF-Token', body.csrfToken)
+            .send({ version: 0, editorialStatus: 'published' }).expect(200);
+        await request(app).get(`/api/mcqs/${draft.id}`).expect(200);
+    });
+
+    test('renders canonical collections and the daily question from approved inventory', async () => {
+        const html = await request(app).get('/mcqs/fixture-history/fixture-topic').expect(200);
+        expect(html.text).toContain('https://www.mcqlala.in/mcqs/fixture-history/fixture-topic');
+        expect(html.text).toContain('Public fixture 0');
+        expect(html.text).not.toContain('Private fixture');
+        await request(app).get('/subjects/fixture-history/fixture-topic').expect(301);
+        await request(app).get('/mcqs/missing').expect(404);
+        const sitemap = await request(app).get('/sitemap-catalog.xml').expect(200);
+        expect(sitemap.text).toContain('/mcqs/fixture-history/fixture-topic');
+        const daily = await request(app).get('/api/discovery/daily').expect(200);
+        expect(daily.body.question).toMatch(/^Public fixture/);
+        expect(daily.body).not.toHaveProperty('correctAnswer');
+    });
+});

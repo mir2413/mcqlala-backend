@@ -24,8 +24,43 @@ const mcqSchema = new mongoose.Schema({
     correctAnswer: { type: Number, required: true, min: 0, max: 5 },
     explanation: { type: String, maxlength: 2000 },
     difficulty: { type: String, enum: ['easy', 'medium', 'hard'], default: 'medium' },
+    editorialStatus: { type: String, enum: ['draft', 'published', 'exam'] },
+    examOnly: Boolean,
+    editorialKey: String,
+    source: { type: String, maxlength: 1000 },
+    reviewedBy: mongoose.Schema.Types.ObjectId,
+    reviewedAt: Date,
     createdAt: { type: Date, default: Date.now }
+}, { optimisticConcurrency: true });
+
+const attemptSchema = new mongoose.Schema({
+    userId: mongoose.Schema.Types.ObjectId,
+    guestHash: String,
+    config: { type: mongoose.Schema.Types.Mixed, required: true },
+    questions: [{
+        _id: false,
+        questionId: mongoose.Schema.Types.ObjectId,
+        version: Number,
+        category: String,
+        topic: String,
+        question: String,
+        options: [String],
+        correctAnswer: Number,
+        explanation: String
+    }],
+    answers: [{
+        _id: false,
+        choice: Number,
+        review: Boolean,
+        revision: Number
+    }],
+    startedAt: Date,
+    expiresAt: Date,
+    submittedAt: { type: Date, default: null },
+    removeAt: Date
 });
+attemptSchema.index({ userId: 1, startedAt: -1 });
+attemptSchema.index({ removeAt: 1 }, { expireAfterSeconds: 0 });
 
 const scoreSchema = new mongoose.Schema({
     userId: { type: String, required: true },
@@ -84,12 +119,14 @@ const badgeSchema = new mongoose.Schema({
 scoreSchema.index({ userId: 1, createdAt: -1 });
 scoreSchema.index({ topic: 1, percentage: -1 });
 mcqSchema.index({ category: 1, topic: 1 });
+mcqSchema.index({ editorialKey: 1 }, { unique: true, sparse: true });
 visitorSchema.index({ visitedAt: -1 });
 badgeSchema.index({ userId: 1 });
 
 const User = mongoose.models.User || mongoose.model('User', userSchema);
 const Subject = mongoose.models.Subject || mongoose.model('Subject', subjectSchema);
 const MCQ = mongoose.models.MCQ || mongoose.model('MCQ', mcqSchema);
+const Attempt = mongoose.models.Attempt || mongoose.model('Attempt', attemptSchema);
 const Score = mongoose.models.Score || mongoose.model('Score', scoreSchema);
 const NavItem = mongoose.models.NavItem || mongoose.model('NavItem', navItemSchema);
 const Message = mongoose.models.Message || mongoose.model('Message', messageSchema);
@@ -98,4 +135,4 @@ const PDF = mongoose.models.PDF || mongoose.model('PDF', pdfSchema);
 const Visitor = mongoose.models.Visitor || mongoose.model('Visitor', visitorSchema);
 const Badge = mongoose.models.Badge || mongoose.model('Badge', badgeSchema);
 
-module.exports = { User, Subject, MCQ, Score, NavItem, Message, Setting, PDF, Visitor, Badge };
+module.exports = { User, Subject, MCQ, Attempt, Score, NavItem, Message, Setting, PDF, Visitor, Badge };

@@ -1,0 +1,143 @@
+const express = require('express');
+const cookieParser = require('cookie-parser');
+const request = require('supertest');
+const { createHash } = require('crypto');
+
+jest.mock('../config/database', () => ({ getDbStatus: () => true }));
+jest.mock('../models', () => ({
+    MCQ: { aggregate: jest.fn(), findOne: jest.fn() },
+    Attempt: { create: jest.fn(), findOne: jest.fn(), findOneAndUpdate: jest.fn() },
+    User: { findById: jest.fn() }
+}));
+
+const { MCQ, Attempt } = require('../models');
+const { csrfSecretMiddleware, csrfProtection, csrfTokens } = require('../middleware/auth');
+const attemptRouter = require('../routes/attempts');
+const questionRouter = require('../routes/mcqs');
+
+const id = '66b00107ca0288a87812d4ce';
+const url = `/api/attempts/${id}`;
+const app = express();
+app.use(express.json(), cookieParser(), csrfSecretMiddleware, csrfProtection);
+app.get('/api/csrf-token', (req, res) => res.json({ csrfToken: csrfTokens.create(req.csrfSecret) }));
+app.use('/api/attempts', attemptRouter);
+app.use('/api/mcqs', questionRouter);
+
+const config = {
+    count: 10, minutes: 15, difficulty: 'mixed', mode: 'exam', penalty: 0.25,
+    topics: [{ category: 'Fixture Subject', topic: 'Fixture Topic' }, { category: 'Fixture Subject', topic: 'Other Fixture Topic' }]
+};
+const hash = token => createHash('sha256').update(token).digest('hex');
+
+function fixtures(count) {
+    return Array.from({ length: count }, (_, index) => ({
+        _id: String(index),
+        question: `Fixture question ${index}`, options: ['First', 'Second'], correctAnswer: 0,
+        explanation: 'Fixture explanation.',
+        category: config.topics[index % 2].category, topic: config.topics[index % 2].topic
+    }));
+}
+
+function connectStore(questions = fixtures(10)) {
+    let record;
+    MCQ.aggregate.mockImplementation(() => ({
+        allowDiskUse: () => ({ cursor: () => questions })
+    }));
+    Attempt.create.mockImplementation(async fields => {
+        record = { ...fields, _id: id, id, submittedAt: null };
+        return structuredClone(record);
+    });
+    const owns = filter => record && filter._id === id && filter.guestHash === record.guestHash;
+    Attempt.findOne.mockImplementation(filter => ({ lean: async () => owns(filter) ? structuredClone(record) : null }));
+    Attempt.findOneAndUpdate.mockImplementation((filter, update) => ({
+        lean: async () => {
+            if (!owns(filter) || record.submittedAt) return null;
+            if (Array.isArray(update)) {
+                if (filter.expiresAt?.$lte < record.expiresAt) return null;
+                record.submittedAt = new Date(Math.min(+update[0].$set.submittedAt.$min[0], +record.expiresAt));
+            } else {
+                const [field, value] = Object.entries(update.$set)[0];
+                const index = Number(field.split('.')[1]);
+                if (record.expiresAt <= filter.expiresAt.$gt ||
+                    record.answers[index].revision !== filter[`${field}.revision`] ||
+                    (filter[`${field}.choice`] && !filter[`${field}.choice`].$in.includes(record.answers[index].choice))) return null;
+                record.answers[index] = value;
+            }
+            return structuredClone(record);
+        }
+    }));
+    return () => record;
+}
+
+async function guest() {
+    const client = request.agent(app);
+    const { body } = await client.get('/api/csrf-token').expect(200);
+    return { client, token: body.csrfToken };
+}
+
+beforeEach(() => jest.clearAllMocks());
+
+test('exam attempts hide keys, resume saved answers and submit exactly once', async () => {
+    const getRecord = connectStore();
+    const { client, token } = await guest();
+    const start = await client.post('/api/attempts').set('X-CSRF-Token', token).send(config).expect(201);
+    expect(start.body.questions).toHaveLength(10);
+    expect(start.body.questions[0]).not.toHaveProperty('correctAnswer');
+    expect(start.body.questions[0]).not.toHaveProperty('explanation');
+    expect(MCQ.aggregate.mock.calls[0][0][0].$match.editorialStatus).toBe('exam');
+    const cookie = start.headers['set-cookie'].find(value => value.startsWith('mcqlala-attempt='));
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie).toContain(`Path=${url}`);
+    expect(getRecord().guestHash).toBe(hash(cookie.split(/[=;]/)[1]));
+    await request(app).get(url).expect(401);
+    await client.put(`${url}/answer`).send({ index: 0, choice: 1, review: true, revision: 0 }).expect(403);
+    await client.put(`${url}/answer`).set('X-CSRF-Token', token)
+        .send({ index: 0, choice: 1, review: true, revision: 0 }).expect(200);
+    const resumed = await client.get(url).expect(200);
+    expect(resumed.body.answers[0]).toEqual({ choice: 1, review: true, revision: 1 });
+    expect(resumed.body.questions[0]).not.toHaveProperty('correctAnswer');
+    await client.put(`${url}/answer`).set('X-CSRF-Token', token)
+        .send({ index: 0, choice: 0, review: false, revision: 0 }).expect(409);
+    const first = await client.post(`${url}/submit`).set('X-CSRF-Token', token).expect(200);
+    const retry = await client.post(`${url}/submit`).set('X-CSRF-Token', token).expect(200);
+    expect(first.body.questions[0].correctAnswer).toBe(0);
+    expect(first.body.result).toMatchObject({ score: -0.25, correct: 0, incorrect: 1, unattempted: 9 });
+    expect(retry.body.submittedAt).toBe(first.body.submittedAt);
+    expect(retry.body.result).toEqual(first.body.result);
+});
+
+test('practice reveals feedback after saving, then locks that answer', async () => {
+    connectStore();
+    const { client, token } = await guest();
+    await client.post('/api/attempts').set('X-CSRF-Token', token).send({ ...config, mode: 'practice' }).expect(201);
+    const response = await client.put(`${url}/answer`).set('X-CSRF-Token', token)
+        .send({ index: 0, choice: 0, review: false, revision: 0 }).expect(200);
+    expect(response.body.questions[0].explanation).toBe('Fixture explanation.');
+    expect(response.body.questions[1]).not.toHaveProperty('correctAnswer');
+    await client.put(`${url}/answer`).set('X-CSRF-Token', token)
+        .send({ index: 0, choice: 1, review: false, revision: 1 }).expect(409);
+});
+
+test('rejects malformed configuration and reports matching inventory', async () => {
+    connectStore(fixtures(4));
+    const { client, token } = await guest();
+    await client.post('/api/attempts').set('X-CSRF-Token', token).send({ ...config, count: '10' }).expect(400);
+    const response = await client.post('/api/attempts').set('X-CSRF-Token', token).send(config).expect(422);
+    expect(response.body.available).toBe(4);
+    expect(Attempt.create).not.toHaveBeenCalled();
+});
+
+test('expires a timed attempt and keeps protected records out of public question lookup', async () => {
+    const getRecord = connectStore();
+    const { client, token } = await guest();
+    await client.post('/api/attempts').set('X-CSRF-Token', token).send(config).expect(201);
+    getRecord().expiresAt = new Date(Date.now() - 1000);
+    const result = await client.get(url).expect(200);
+    expect(result.body.submittedAt).toBe(getRecord().expiresAt.toISOString());
+    expect(result.body.result.unattempted).toBe(10);
+    MCQ.findOne.mockResolvedValue(null);
+    await client.get(`/api/mcqs/${id}`).expect(404);
+    expect(MCQ.findOne).toHaveBeenCalledWith({
+        _id: id, editorialStatus: { $nin: ['draft', 'exam'] }, examOnly: { $ne: true }
+    }, '-reviewedBy -editorialKey');
+});

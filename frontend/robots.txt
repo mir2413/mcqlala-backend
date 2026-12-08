@@ -13,4 +13,5 @@ Disallow: /subject.html
 Disallow: /forgot-password.html
 Disallow: /reset-password.html
 
-Sitemap: https://mcqlala.in/sitemap.xml
+Sitemap: https://www.mcqlala.in/sitemap.xml
+Sitemap: https://www.mcqlala.in/sitemap-catalog.xml

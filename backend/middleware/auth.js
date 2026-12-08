@@ -72,7 +72,7 @@ function csrfProtection(req, res, next) {
     if (skipPaths.includes(req.path)) {
         return next();
     }
-    const token = req.headers['x-csrf-token'] || req.body._csrf;
+    const token = req.headers['x-csrf-token'] || req.body?._csrf;
     if (!token || !csrfTokens.verify(req.csrfSecret, token)) {
         return res.status(403).json({ message: 'Invalid CSRF token' });
     }

@@ -38,7 +38,8 @@
                         localStorage.setItem('username', data.username);
                         localStorage.setItem('email', data.email);
                         localStorage.setItem('isAdmin', data.isAdmin);
-                        window.location.href = 'index.html';
+                        const next = new URLSearchParams(window.location.search).get('next');
+                        window.location.href = next === 'dashboard' ? '/dashboard' : '/';
                     } else {
                         if (typeof showToast === 'function') { showToast(data.message || 'Login failed', 'error'); } else { alert(data.message || 'Login failed'); }
                     }

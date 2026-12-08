@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://www.mcqlala.in/exams</loc></url>
+  <url><loc>https://www.mcqlala.in/exams/jkssb</loc></url>
+  <url><loc>https://www.mcqlala.in/exams/jkpsc</loc></url>
+  <url><loc>https://www.mcqlala.in/exams/jkssb/patwari</loc></url>
+  <url><loc>https://www.mcqlala.in/exams/jkssb/faa</loc></url>
+  <url><loc>https://www.mcqlala.in/previous-year-papers</loc></url>
+  <url><loc>https://www.mcqlala.in/previous-year-papers/jkssb</loc></url>
+  <url><loc>https://www.mcqlala.in/test-series</loc></url>
   <url>
     <loc>https://www.mcqlala.in/</loc>
     <lastmod>2026-05-14</lastmod>
@@ -25,16 +33,10 @@
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://www.mcqlala.in/login.html</loc>
-    <lastmod>2026-05-14</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
+    <loc>https://www.mcqlala.in/subjects</loc>
   </url>
   <url>
-    <loc>https://www.mcqlala.in/register.html</loc>
-    <lastmod>2026-05-14</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
+    <loc>https://www.mcqlala.in/practice/custom-test</loc>
   </url>
   <url>
     <loc>https://www.mcqlala.in/pdfs.html</loc>

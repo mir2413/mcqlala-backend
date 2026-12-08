@@ -81,6 +81,7 @@
             });
             document.getElementById('filterCategory').addEventListener('change', loadTopicsForFilter);
             document.getElementById('filterTopic').addEventListener('change', applyFilters);
+            document.getElementById('filterEditorialStatus').addEventListener('change', applyFilters);
             document.getElementById('userSearchInput').addEventListener('keyup', () => loadUsers(1));
         });
 
@@ -184,10 +185,11 @@
                     limit: 20,
                     search: searchEl ? searchEl.value : '',
                     category: categoryEl ? categoryEl.value : '',
-                    topic: topicEl ? topicEl.value : ''
+                    topic: topicEl ? topicEl.value : '',
+                    status: document.getElementById('filterEditorialStatus').value
                 });
 
-                const response = await fetch(`${API_BASE_URL}/mcqs/all?${params}`);
+                const response = await fetch(`${API_BASE_URL}/mcqs/admin/all?${params}`);
                 if (!response.ok) throw new Error('Failed to fetch MCQs');
                 const data = await response.json();
                 
@@ -221,6 +223,7 @@
                     <p><strong>Topic:</strong> ${escapeHtml(mcq.topic)}</p>
                     <p><strong>Difficulty:</strong> <span style="color: ${mcq.difficulty === 'easy' ? '#21cc12' : mcq.difficulty === 'medium' ? '#ff9800' : '#ff6b6b'}">${escapeHtml(mcq.difficulty)}</span></p>
                     <p><strong>Options:</strong> ${mcq.options.length}</p>
+                    <p><strong>Editorial status:</strong> ${escapeHtml(mcq.editorialStatus || 'legacy practice')}</p>
                     <div class="mcq-item-actions">
                         <button type="button" class="edit-btn" data-onclick="editMCQ" data-args="['${escapeHtml(mcq._id)}']" title="Edit"><i class="fa-solid fa-edit"></i> Edit</button>
                         <button type="button" class="delete-btn" data-onclick="confirmDeleteMCQ" data-args="['${escapeHtml(mcq._id)}']" title="Delete"><i class="fa-solid fa-trash"></i> Delete</button>
@@ -324,7 +327,8 @@
                 options,
                 correctAnswer,
                 explanation: document.getElementById('explanation').value.trim(),
-                difficulty: document.getElementById('difficulty').value
+                difficulty: document.getElementById('difficulty').value,
+                examOnly: document.getElementById('examOnly').checked
             };
 
             if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = editingId ? 'Updating...' : 'Adding...'; }
@@ -349,7 +353,7 @@
                 });
 
                 if (response.ok) {
-                    showSuccess(isEditing ? 'MCQ updated successfully!' : 'MCQ added successfully!');
+                    showSuccess(isEditing ? 'MCQ updated successfully!' : 'Draft saved for review.');
                     if (isEditing) {
                         cancelEdit();
                     } else {
@@ -365,7 +369,7 @@
             } catch (error) {
                 showError('Network error: ' + error.message);
             } finally {
-                if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = editingId ? '<i class="fa-solid fa-save"></i> Update MCQ' : '<i class="fa-solid fa-plus"></i> Add MCQ'; }
+                if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = editingId ? '<i class="fa-solid fa-save"></i> Update MCQ' : '<i class="fa-solid fa-plus"></i> Save Draft'; }
             }
         }
 
@@ -433,7 +437,7 @@
 
         window.editMCQ = async function(id) {
             try {
-                const response = await fetch(`${API_BASE_URL}/mcqs/${id}`);
+                const response = await fetch(`${API_BASE_URL}/mcqs/admin/${id}`);
                 if (!response.ok) throw new Error('Failed to fetch MCQ');
                 const mcq = await response.json();
 
@@ -479,6 +483,13 @@
                 document.getElementById('viewEditCorrect').value = mcq.correctAnswer;
                 document.getElementById('viewEditDifficulty').value = mcq.difficulty || 'easy';
                 document.getElementById('viewEditExplanation').value = mcq.explanation || '';
+                document.getElementById('viewEditSource').value = mcq.source || '';
+                const status = document.getElementById('viewEditStatus');
+                status.options[0].disabled = Boolean(mcq.editorialStatus);
+                status.value = mcq.editorialStatus ? 'draft' : '';
+                status.dataset.version = mcq.__v || 0;
+                const audience = mcq.examOnly ? 'exam mode' : 'public practice';
+                document.getElementById('viewEditAudience').textContent = `Current status: ${mcq.editorialStatus || 'legacy practice'}. Audience: ${audience}.`;
 
                 viewEditingId = id;
 
@@ -536,6 +547,7 @@
             const topic = document.getElementById('viewEditTopic').value;
             if (!topic) { showError('Please select a topic.'); return; }
 
+            const status = document.getElementById('viewEditStatus');
             const data = {
                 category,
                 topic,
@@ -543,7 +555,10 @@
                 options,
                 correctAnswer,
                 difficulty: document.getElementById('viewEditDifficulty').value,
-                explanation: document.getElementById('viewEditExplanation').value.trim()
+                explanation: document.getElementById('viewEditExplanation').value.trim(),
+                source: document.getElementById('viewEditSource').value.trim(),
+                editorialStatus: status.value || undefined,
+                version: Number(status.dataset.version)
             };
 
             try {
@@ -554,7 +569,7 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(data)
                 });
-                if (!res.ok) throw new Error('Failed to update MCQ');
+                if (!res.ok) throw new Error((await res.json()).message || 'Failed to update MCQ');
                 showSuccess('MCQ updated successfully!');
                 document.getElementById('viewEditSection').style.display = 'none';
                 viewEditingId = null;
@@ -781,7 +796,7 @@
                         const row = data[i];
                         try {
                             // Validate and format
-                            if (!row.Question || !row.Option1 || !row.Option2) {
+                            if (!row.Question || !row.Option1 || !row.Option2 || !/^\d+$/.test(row.CorrectAnswerIndex || '')) {
                                 throw new Error('Missing required fields');
                             }
 
@@ -794,9 +809,10 @@
                                 topic: row.Topic || 'General',
                                 question: row.Question,
                                 options: options,
-                                correctAnswer: parseInt(row.CorrectAnswerIndex) || 0,
+                                correctAnswer: Number(row.CorrectAnswerIndex),
                                 difficulty: row.Difficulty || 'medium',
-                                explanation: row.Explanation || ''
+                                explanation: row.Explanation || '',
+                                source: row.Source || ''
                             };
 
                             // API Call
@@ -806,7 +822,7 @@
                                 body: JSON.stringify(mcqData)
                             });
 
-                            if (!response.ok) throw new Error('API Error');
+                            if (!response.ok) throw new Error((await response.json()).message || 'Could not save draft');
                             
                             successCount++;
                             const logDiv = document.createElement('div');

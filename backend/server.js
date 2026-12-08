@@ -54,7 +54,7 @@ app.use(cors({
 }));
 
 app.use((req, res, next) => {
-    const protectedRoutes = ['/api/mcqs', '/api/subjects', '/api/users', '/api/contact', '/api/pdfs', '/api/navitems', '/api/settings', '/api/scores', '/api/badges'];
+    const protectedRoutes = ['/api/mcqs', '/api/attempts', '/api/subjects', '/api/users', '/api/contact', '/api/pdfs', '/api/navitems', '/api/settings', '/api/scores', '/api/badges'];
     const isProtected = protectedRoutes.some(r => req.path.startsWith(r)) && req.method !== 'GET';
     const isLoginRegister = req.path.includes('/users/login') || req.path.includes('/users/register');
     if (isProtected && !isLoginRegister) {
@@ -67,10 +67,18 @@ app.use((req, res, next) => {
 app.use('/api/users/login', loginLimiter);
 app.use('/api/users/register', loginLimiter);
 
+app.get('/index.html', (req, res) => res.redirect(301, '/'));
+app.get('/subjects.html', (req, res) => res.redirect(301, '/subjects'));
+app.get('/custom-test.html', (req, res) => res.redirect(301, '/practice/custom-test'));
+app.use(['/attempt.html', '/learning.html'], (req, res, next) => {
+    res.set({ 'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store' });
+    next();
+});
+
 app.use(express.static(path.join(__dirname, '..', 'frontend'), {
     maxAge: '1h',
     setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.html')) {
+        if (filePath.endsWith('.html') && !res.getHeader('Cache-Control')) {
             res.setHeader('Cache-Control', 'no-cache');
         }
         if (filePath.endsWith('.js')) {
@@ -90,6 +98,9 @@ app.get('/api/csrf-token', (req, res) => {
 app.use('/api', require('./routes/auth'));
 app.use('/api/subjects', require('./routes/subjects'));
 app.use('/api/mcqs', require('./routes/mcqs'));
+app.use('/api/attempts', require('./routes/attempts'));
+app.use('/api/discovery/questions', limiter);
+app.use(require('./routes/discovery'));
 app.use('/api', require('./routes/scores'));
 app.use('/api/contact', require('./routes/contact'));
 app.use('/api/settings', require('./routes/settings'));
@@ -166,7 +177,9 @@ app.get('/api/mcqs-category/all', async (req, res) => {
     if (!getDbStatus()) return res.status(503).json({ error: 'Database not connected' });
     try {
         const { MCQ } = require('./models');
+        const { publicQuestions } = require('./utils/questionBank');
         const structure = await MCQ.aggregate([
+            { $match: publicQuestions },
             { $group: { _id: { category: '$category', topic: '$topic' }, count: { $sum: 1 } } },
             { $group: { _id: '$_id.category', topics: { $push: { name: '$_id.topic', count: '$count' } }, total: { $sum: '$count' } } },
             { $sort: { _id: 1 } }
@@ -177,11 +190,23 @@ app.get('/api/mcqs-category/all', async (req, res) => {
     }
 });
 
+const publicPages = {
+    '/practice/custom-test': 'custom-test.html',
+    '/daily-quiz': 'daily-quiz.html'
+};
+for (const [url, file] of Object.entries(publicPages)) {
+    app.get(url, (req, res) => res.sendFile(path.join(__dirname, '..', 'frontend', file)));
+}
+app.get(['/dashboard', '/practice/attempt'], (req, res) => {
+    res.set({ 'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store' });
+    res.sendFile(path.join(__dirname, '..', 'frontend', req.path.startsWith('/dashboard') ? 'learning.html' : 'attempt.html'));
+});
+
 app.get('*', (req, res) => {
     if (req.path.startsWith('/api/')) {
         return res.status(404).json({ error: 'API endpoint not found' });
     }
-    res.sendFile(path.join(__dirname, '..', 'frontend', 'index.html'));
+    res.status(404).type('text').send('Page not found.');
 });
 
 app.use(securityLogger);

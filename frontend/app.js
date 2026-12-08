@@ -1,59 +1,6 @@
 // API Base URL - uses relative path (Vercel proxies to backend)
 const API_BASE_URL = '/api';
 
-// Cache version - get from script tag URL parameter
-function getCacheVersion() {
-    const scripts = document.querySelectorAll('script[src*="app.js"]');
-    for (let script of scripts) {
-        const match = script.src.match(/app\.js\?v=(\d+)/);
-        if (match) return match[1];
-    }
-    return null;
-}
-
-(function() {
-    const currentVersion = getCacheVersion();
-    const storedVersion = localStorage.getItem('cacheVersion');
-    
-    // First visit or version changed - clear everything
-    if (!storedVersion || currentVersion !== storedVersion) {
-        console.log('Cache version changed, clearing...');
-        
-        // Save user data before clearing
-        const savedUser = {
-            userId: localStorage.getItem('userId'),
-            username: localStorage.getItem('username'),
-            email: localStorage.getItem('email'),
-            isAdmin: localStorage.getItem('isAdmin')
-        };
-        
-        // Clear all storage
-        localStorage.clear();
-        sessionStorage.clear();
-        
-        // Restore user data
-        if (savedUser.userId) {
-            localStorage.setItem('userId', savedUser.userId);
-            localStorage.setItem('username', savedUser.username);
-            localStorage.setItem('email', savedUser.email);
-            localStorage.setItem('isAdmin', savedUser.isAdmin);
-        }
-        
-        // Set new version
-        localStorage.setItem('cacheVersion', currentVersion);
-        
-        // Clear service worker caches
-        if ('caches' in window) {
-            caches.keys().then(names => {
-                names.forEach(name => caches.delete(name));
-            });
-        }
-        
-        // Reload to get fresh content
-        window.location.reload();
-    }
-})();
-
 // XSS Protection - Sanitize user input before inserting into HTML
 function sanitizeHTML(str) {
     if (typeof str !== 'string') return str;
@@ -218,7 +165,14 @@ async function loadNavLinks() {
     navLinksContainer.innerHTML = '';
 
     // Always add Home and Study Materials first
-    const defaultLinks = [
+    const defaultLinks = document.body.classList.contains('product-home') ? [
+        { text: 'Exams', icon: 'fa-solid fa-graduation-cap', link: '/exams' },
+        { text: 'Subjects', icon: 'fa-solid fa-book-open', link: '/subjects' },
+        { text: 'Practice', icon: 'fa-solid fa-pen', link: '/practice/custom-test' },
+        { text: 'Tests', icon: 'fa-solid fa-list-check', link: '/test-series' },
+        { text: 'Resources', icon: 'fa-solid fa-book', link: '/previous-year-papers' },
+        { text: 'My Learning', icon: 'fa-solid fa-user', link: '/dashboard' }
+    ] : [
         { text: 'Home', icon: 'fa-solid fa-house', link: 'index.html' },
         { text: 'Study Materials', icon: 'fa-solid fa-book', link: 'pdfs.html' }
     ];
@@ -248,7 +202,7 @@ async function loadNavLinks() {
     });
 
     // Track added links to avoid duplicates
-    const addedLinks = ['index.html', 'pdfs.html'];
+    const addedLinks = defaultLinks.map(item => item.link);
 
     try {
         const response = await fetch(`${API_BASE_URL}/navitems`);

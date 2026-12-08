@@ -4,13 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="google-site-verification" content="Ws3ZqsiCYCyOi7sXdCWZb42wSZeenNbldKurhmjfZ3Q" />
-    <meta name="description" content="MCQLala - Free online MCQ platform for UPSC, PSC, JKSSB, SSC and other competitive exams. Practice topic-wise MCQs and improve your knowledge.">
-    <meta name="keywords" content="MCQ, quiz, online test, UPSC, PSC, JKSSB, SSC, GK, general knowledge, practice, free, competitive exams, India">
+    <meta name="description" content="Practice free MCQs and build custom tests by subject, topic, difficulty and time limit.">
     <meta name="author" content="MCQLala">
     <meta name="robots" content="index, follow">
-    <link rel="canonical" href="https://mcqlala.in/">
-    <link rel="sitemap" type="application/xml" title="Sitemap" href="https://mcqlala.in/sitemap.xml">
-    <title>mcqlala - Free Online MCQ Practice for UPSC, PSC, JKSSB, SSC</title>
+    <link rel="canonical" href="https://www.mcqlala.in/">
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="https://www.mcqlala.in/sitemap.xml">
+    <title>Free MCQ Practice &amp; Custom Mock Tests | MCQLala</title>
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
     <link rel="dns-prefetch" href="https://cdnjs.cloudflare.com">
     <link rel="preconnect" href="/">
@@ -19,7 +18,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css?v=1774346226095" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" media="print" onload="this.media='all'">
     <link rel="icon" type="image/svg+xml" href="favicon.svg?v=2">
     <link rel="manifest" href="manifest.json">
-    <meta name="theme-color" content="#0F172A">
+    <link rel="stylesheet" href="/practice.css"><meta property="og:type" content="website"><meta property="og:title" content="Free MCQ Practice &amp; Custom Mock Tests | MCQLala"><meta property="og:description" content="Choose your subjects and topics to create a free custom test."><meta property="og:url" content="https://www.mcqlala.in/"><meta name="theme-color" content="#0F172A">
     <!-- Google Analytics 4 -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-363NS5QTN7"></script>
     <script>
@@ -29,16 +28,23 @@
         gtag('config', 'G-363NS5QTN7');
     </script>
 </head>
-<body>
+<body class="product-home">
     <nav class="navbar">
         <div class="nav-brand" id="navBrand">
             <img src="favicon.svg?v=3" alt="MCQLala" class="logo-box">
             <div class="brand-text">
-                <h1>mcqlala.in</h1>
+                <a class="product-brand" href="/">MCQLala</a>
             </div>
         </div>
 
-        <ul class="nav-links" id="navLinks"></ul>
+        <ul class="nav-links" id="navLinks">
+            <li><a href="/exams">Exams</a></li>
+            <li><a href="/subjects">Subjects</a></li>
+            <li><a href="/practice/custom-test">Practice</a></li>
+            <li><a href="/test-series">Tests</a></li>
+            <li><a href="/previous-year-papers">Resources</a></li>
+            <li><a href="/dashboard">My Learning</a></li>
+        </ul>
 
         <button class="theme-toggle" id="themeToggle" title="Toggle Dark/Light Mode">
             <i class="fa-solid fa-moon"></i> <span class="theme-label">Dark</span>
@@ -54,50 +60,67 @@
         <div class="hamburger" id="hamburgerBtn"><i class="fa-solid fa-bars"></i></div>
     </nav>
 
-    <div class="main-container">
-        <h2 class="hero-title">mcqlala</h2>
-        <p class="hero-subtitle" style="font-family: 'Georgia', 'Times New Roman', serif; font-style: italic; color: #3B82F6; font-size: 1.4rem; font-weight: 500; letter-spacing: 0.5px; text-shadow: 1px 1px 2px rgba(0,0,0,0.1);">Learn with Purpose, Grow with Knowledge</p>
-
-        <div class="quiz-setup-toggle" onclick="window.location.href='setup.html'">
-            <div class="toggle-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
-            <div class="toggle-text">
-                <span class="toggle-title">Create Test Series</span>
-                <span class="toggle-subtitle">Pick subjects, choose topics, set your pace</span>
+    <main class="practice-shell" id="main">
+        <section class="product-hero" aria-labelledby="home-title">
+            <p class="product-eyebrow">Personalized competitive exam preparation</p>
+            <h1 id="home-title">Don’t just take tests.<br><em>Create your own.</em></h1>
+            <p class="product-intro">Choose your subjects, select your topics and create free mock tests tailored to your preparation.</p>
+            <div class="practice-actions">
+                <a class="practice-primary" href="#custom-test">Create Your Free Test</a>
+                <a class="practice-secondary" href="/subjects">Explore MCQs</a>
             </div>
-            <i class="fa-solid fa-arrow-right toggle-arrow"></i>
-        </div>
-
-        <div class="browse-header">
-            <div class="section-title">Browse All Subjects</div>
-            <div class="search-bar">
-                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-                <label for="searchInput" class="sr-only">Search subject</label>
-                <input type="text" id="searchInput" name="search" placeholder="Search subject...">
+            <p class="product-tagline">Your Exam. Your Topics. Your Test.</p>
+        </section>
+        <section class="practice-panel" id="custom-test" aria-labelledby="builder-title">
+            <h2 id="builder-title">Build your test</h2>
+            <p>Choose subjects, select topics, then start your test. You can start as a guest.</p>
+            <div data-test-builder></div>
+            <noscript>Enable JavaScript to build and take a custom test.</noscript>
+        </section>
+        <section class="practice-section">
+            <h2>Explore by exam</h2>
+            <p>Find official notices, syllabuses and past papers.</p>
+            <div class="practice-actions">
+                <a class="practice-secondary" href="/exams/jkssb">JKSSB</a>
+                <a class="practice-secondary" href="/exams/jkpsc">JKPSC</a>
+                <a class="practice-secondary" href="/previous-year-papers">Previous-year papers</a>
             </div>
-        </div>
-
-        <div class="card-grid" id="cardGrid">            
-            <!-- Skeleton loading -->
-            <div class="card skeleton"><div class="skeleton-box"></div></div>
-            <div class="card skeleton"><div class="skeleton-box"></div></div>
-            <div class="card skeleton"><div class="skeleton-box"></div></div>
-            <div class="card skeleton"><div class="skeleton-box"></div></div>
-        </div>
-
-    </div>
+        </section>
+        <section class="practice-section">
+            <h2>Explore by subject</h2>
+            <p>Find a subject or topic and open its practice questions.</p>
+            <div data-subject-catalog></div>
+        </section>
+        <section class="practice-panel" data-daily-question hidden>
+            <h2><a href="/daily-quiz">Question of the Day</a></h2>
+            <p role="status"></p>
+        </section>
+        <section class="practice-panel">
+            <h2>Keep track of your preparation</h2>
+            <p>Sign in before starting a test to find it again in My Learning.</p>
+            <div class="practice-actions">
+                <a class="practice-primary" href="/dashboard">My Learning</a>
+                <a class="practice-secondary" href="/register.html">Create an account</a>
+            </div>
+        </section>
+        <section class="practice-section" aria-labelledby="faq-title">
+            <h2 id="faq-title">Frequently asked questions</h2>
+            <details><summary>Do I need an account to take a test?</summary><p>No. You can start as a guest and reopen the attempt in the same browser for up to seven days. The test time limit still applies.</p></details>
+            <details><summary>When will I see the answers?</summary><p>Practice mode shows the answer after each response. Exam mode reveals answers after submission and requires a separate set of reviewed questions.</p></details>
+            <details><summary>How is my score calculated?</summary><p>Each correct answer earns one point. Any penalty you select applies to each incorrect answer. Skipped questions earn zero.</p></details>
+        </section>
+    </main>
+    <nav class="practice-bottom-nav" aria-label="Mobile navigation">
+        <a href="/" aria-current="page">Home</a><a href="/exams">Exams</a><a href="/practice/custom-test">Practice</a><a href="/test-series">Tests</a><a href="/dashboard">Profile</a>
+    </nav>
 
     <footer class="footer">
         <div class="footer-content">
             <div class="footer-col brand-col">
                 <img src="favicon.svg" alt="MCQLala" class="logo-box" style="margin-bottom:10px;">
                 <h3>mcqlala.in</h3>
-                <p class="brand-desc">For all exams (UPSC, PSC, SSC, JKSSB).</p>
-                <div class="social-links">
-                    <a href="#" aria-label="Facebook"><i class="fa-brands fa-facebook-f" aria-hidden="true"></i></a>
-                    <a href="#" aria-label="Twitter"><i class="fa-brands fa-twitter" aria-hidden="true"></i></a>
-                    <a href="#" aria-label="Instagram"><i class="fa-brands fa-instagram" aria-hidden="true"></i></a>
-                    <a href="#" aria-label="LinkedIn"><i class="fa-brands fa-linkedin-in" aria-hidden="true"></i></a>
-                </div>
+                <p class="brand-desc">Make Every MCQ Count.</p>
+
             </div>
             <div class="footer-col">
                 <h3>Explore</h3>
@@ -138,9 +161,11 @@
         </form>
     </div>
 
-    <script src="app.js?v=1777000000000" defer></script>
-    
+    <script src="app.js?v=1777000000000&amp;release=blueprint" defer></script>
 
-    <script src="index_inline.js?v=1774419000000" defer></script>
+
+    <script type="module" src="/test-builder.js"></script>
+    <script type="module" src="/subject-catalog.js"></script>
+    <script type="module" src="/daily-question.js"></script>
 </body>
 </html>

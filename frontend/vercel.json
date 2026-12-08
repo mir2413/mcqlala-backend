@@ -1,8 +1,38 @@
 {
+  "redirects": [
+    { "source": "/index.html", "destination": "/", "statusCode": 301 },
+    { "source": "/subjects.html", "destination": "/subjects", "statusCode": 301 },
+    { "source": "/custom-test.html", "destination": "/practice/custom-test", "statusCode": 301 }
+  ],
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "https://mcqlala-backend-1.onrender.com/api/$1" }
+    { "source": "/subjects", "destination": "https://mcqlala-backend-1.onrender.com/subjects" },
+    { "source": "/exams/:path*", "destination": "https://mcqlala-backend-1.onrender.com/exams/:path*" },
+    { "source": "/previous-year-papers/:path*", "destination": "https://mcqlala-backend-1.onrender.com/previous-year-papers/:path*" },
+    { "source": "/test-series", "destination": "https://mcqlala-backend-1.onrender.com/test-series" },
+    { "source": "/subjects/:path*", "destination": "https://mcqlala-backend-1.onrender.com/subjects/:path*" },
+    { "source": "/mcqs/:path*", "destination": "https://mcqlala-backend-1.onrender.com/mcqs/:path*" },
+    { "source": "/sitemap-catalog.xml", "destination": "https://mcqlala-backend-1.onrender.com/sitemap-catalog.xml" },
+    { "source": "/practice/custom-test", "destination": "/custom-test.html" },
+    { "source": "/daily-quiz", "destination": "/daily-quiz.html" },
+    { "source": "/practice/attempt", "destination": "/attempt.html" },
+    { "source": "/dashboard", "destination": "/learning.html" },
+    { "source": "/api/:path*", "destination": "https://mcqlala-backend-1.onrender.com/api/:path*" }
   ],
   "headers": [
+    {
+      "source": "/:privatePage(dashboard|attempt[.]html|learning[.]html)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    },
+    {
+      "source": "/practice/attempt",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    },
     {
       "source": "/(.*)\\.css",
       "headers": [

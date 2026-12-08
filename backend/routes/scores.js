@@ -39,6 +39,7 @@ router.post('/scores', auth, async (req, res) => {
 });
 
 router.get('/scores/user/:userId', auth, async (req, res) => {
+    if (String(req.user._id) !== req.params.userId) return res.status(403).json({ message: 'Access denied.' });
     if (!getDbStatus()) {
         return res.json([]);
     }
@@ -79,6 +80,7 @@ router.post('/badges', auth, async (req, res) => {
 });
 
 router.get('/badges/:userId', auth, async (req, res) => {
+    if (String(req.user._id) !== req.params.userId) return res.status(403).json({ message: 'Access denied.' });
     if (!getDbStatus()) {
         return res.json({ badges: [] });
     }
