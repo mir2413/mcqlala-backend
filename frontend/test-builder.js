@@ -3,127 +3,234 @@ import { api } from './practice-api.js';
 const builder = document.querySelector('[data-test-builder]');
 if (builder) initBuilder(builder);
 
+function optionList(values, suffix = '') {
+    return values.map(value => '<option value="' + value + '">' + value + suffix + '</option>').join('');
+}
+
+function checkbox(text, value, checked, className) {
+    const label = document.createElement('label');
+    label.className = className;
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = value;
+    input.checked = checked;
+    const caption = document.createElement('span');
+    caption.textContent = text;
+    label.append(input, caption);
+    return label;
+}
+
+function topicKey({ category, topic }) {
+    return JSON.stringify([category, topic]);
+}
+
 function initBuilder(root) {
-    root.innerHTML = `
-        <form>
-            <div class="practice-options">
-                <label>Mode <select name="mode"><option value="practice">Practice</option></select></label>
-                <label>Questions <select name="count">${[10, 25, 50, 100].map(n => `<option>${n}</option>`).join('')}</select></label>
-                <label>Difficulty <select name="difficulty"><option value="mixed">Mixed</option><option>Easy</option><option>Medium</option><option>Hard</option></select></label>
-                <label>Time <select name="minutes">${[15, 30, 60, 90].map(n => `<option value="${n}">${n} min</option>`).join('')}</select></label>
-                <label>Penalty per wrong answer <select name="penalty"><option value="0">None</option><option>0.25</option><option>0.5</option><option>1</option></select></label>
-            </div>
-            <div class="practice-options practice-pickers">
-                <fieldset><legend>Subjects</legend><div data-subjects class="practice-choices"></div></fieldset>
-                <fieldset><legend>Topics</legend><div data-topics class="practice-choices"></div></fieldset>
-            </div>
-            <div class="practice-actions">
-                <button class="practice-primary" disabled>Start test</button>
-                <button type="button" class="practice-secondary" data-retry hidden>Reload topics</button>
-                <span data-summary></span>
-            </div>
-            <p data-status role="status"></p>
-        </form>`;
+    root.innerHTML = [
+        '<form class="test-builder">',
+        '  <fieldset class="builder-section">',
+        '      <legend>Subjects</legend>',
+        '      <p class="builder-message" data-catalog-status role="status"></p>',
+        '      <div data-subjects class="builder-subjects"></div>',
+        '      <button type="button" class="practice-secondary" data-retry hidden>Reload subjects</button>',
+        '  </fieldset>',
+        '  <fieldset class="builder-section">',
+        '      <legend>Topics</legend>',
+        '      <div data-topics class="builder-topics"></div>',
+        '  </fieldset>',
+        '  <details class="builder-settings">',
+        '      <summary><span>Test settings</span><span class="builder-defaults" data-defaults></span></summary>',
+        '      <div class="builder-fields">',
+        '          <label data-mode-field hidden>Mode <select name="mode"><option value="practice">Practice</option></select></label>',
+        '          <label>Questions <select name="count">' + optionList([10, 25, 50, 100]) + '</select></label>',
+        '          <label>Time <select name="minutes">' + optionList([15, 30, 60, 90], ' min') + '</select></label>',
+        '          <label>Difficulty <select name="difficulty"><option value="mixed">Mixed</option><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label>',
+        '          <label>Penalty per wrong answer <select name="penalty"><option value="0">None</option>' + optionList([0.25, 0.5, 1]) + '</select></label>',
+        '      </div>',
+        root.hasAttribute('data-legacy-setup') ? '      <a class="builder-legacy" href="/setup.html">Classic quiz setup</a>' : '',
+        '  </details>',
+        '  <div class="builder-footer">',
+        '      <div class="builder-launch">',
+        '          <button type="submit" class="practice-primary" data-start disabled>Start test</button>',
+        '          <p class="builder-message" data-summary aria-live="polite"></p>',
+        '      </div>',
+        '      <p class="builder-message" data-status role="status"></p>',
+        '  </div>',
+        '</form>'
+    ].join('\n');
+
     const form = root.querySelector('form');
-    const mode = form.elements.mode;
+    const fields = form.elements;
     const subjects = root.querySelector('[data-subjects]');
     const topics = root.querySelector('[data-topics]');
+    const catalogStatus = root.querySelector('[data-catalog-status]');
     const status = root.querySelector('[data-status]');
     const summary = root.querySelector('[data-summary]');
+    const settingsSummary = root.querySelector('[data-defaults]');
     const retry = root.querySelector('[data-retry]');
-    const start = form.querySelector('button');
+    const start = root.querySelector('[data-start]');
+    const selectedSubjects = new Set();
+    const selectedTopics = new Map();
+    const catalogs = new Map();
     let inventory = [];
     let loading = false;
     let starting = false;
-    const selected = new Set();
+    let requestVersion = 0;
 
-    function updateSummary() {
-        const count = topics.querySelectorAll('input:checked').length;
-        start.disabled = loading || starting || count === 0;
-        summary.textContent = `${count} ${count === 1 ? 'topic' : 'topics'} · ${form.elements.count.value} questions · ${form.elements.minutes.value} min`;
+    function catalogFor(mode) {
+        if (!catalogs.has(mode)) {
+            catalogs.set(mode, api('/attempts/catalog?mode=' + mode).catch(error => {
+                catalogs.delete(mode);
+                throw error;
+            }));
+        }
+        return catalogs.get(mode);
     }
 
-    function checkbox(text, value, checked) {
-        const label = document.createElement('label');
-        const input = document.createElement('input');
-        input.type = 'checkbox';
-        input.value = value;
-        input.checked = checked;
-        label.append(input, document.createTextNode(text));
-        return label;
+    function chosenTopics() {
+        return inventory.filter(topic => selectedTopics.has(topicKey(topic)));
+    }
+
+    function updateSummary() {
+        const count = chosenTopics().length;
+        settingsSummary.textContent = fields.count.value + ' questions \u00b7 ' + fields.minutes.value + ' min';
+        if (fields.mode.value === 'exam') settingsSummary.textContent = 'Exam \u00b7 ' + settingsSummary.textContent;
+        start.disabled = loading || starting || count === 0 || count > 100;
+        start.textContent = starting ? 'Building test\u2026' : 'Start test';
+        if (count > 100) {
+            summary.textContent = 'Choose up to 100 topics.';
+        } else if (count > 0) {
+            summary.textContent = count === 1 ? '1 topic selected' : count + ' topics selected';
+        } else {
+            summary.textContent = subjects.querySelector('input:checked')
+                ? 'Choose at least one topic.'
+                : '';
+        }
     }
 
     function showTopics() {
-        const categories = new Set(Array.from(subjects.querySelectorAll('input:checked'), input => input.value));
+        const groups = new Map();
+        for (const entry of inventory) {
+            if (!selectedSubjects.has(entry.category)) continue;
+            if (!groups.has(entry.category)) groups.set(entry.category, []);
+            groups.get(entry.category).push(entry);
+        }
         topics.replaceChildren();
-        inventory.forEach(({ category, topic }, index) => {
-            if (categories.has(category)) topics.append(checkbox(`${topic} · ${category}`, index, selected.has(index)));
-            else selected.delete(index);
-        });
-        if (!topics.children.length) topics.textContent = 'Choose a subject to see its topics.';
+        if (!groups.size) {
+            const instruction = document.createElement('p');
+            instruction.className = 'builder-empty';
+            instruction.textContent = loading ? 'Loading topics\u2026' : 'Choose a subject to see its topics.';
+            topics.append(instruction);
+        }
+        for (const [category, entries] of groups) {
+            const group = document.createElement('fieldset');
+            group.className = 'builder-topic-group';
+            const title = document.createElement('legend');
+            title.textContent = category;
+            const grid = document.createElement('div');
+            grid.className = 'builder-topic-grid';
+            for (const entry of entries) {
+                const key = topicKey(entry);
+                grid.append(checkbox(entry.topic, key, selectedTopics.has(key), 'builder-choice'));
+            }
+            group.append(title, grid);
+            topics.append(group);
+        }
         updateSummary();
     }
 
     async function load() {
+        const version = ++requestVersion;
         loading = true;
-        status.textContent = 'Loading available topics…';
+        catalogStatus.textContent = 'Loading subjects\u2026';
+        status.textContent = '';
         retry.hidden = true;
-        selected.clear();
         subjects.replaceChildren();
         inventory = [];
         showTopics();
         try {
-            inventory = await api(`/attempts/catalog?mode=${mode.value}`);
+            const available = await catalogFor(fields.mode.value);
+            if (version !== requestVersion) return;
+            inventory = available;
             const categories = [...new Set(inventory.map(item => item.category))];
-            subjects.append(...categories.map(category => checkbox(category, category, false)));
-            status.textContent = inventory.length ? '' : 'There are no eligible questions in this mode yet.';
+            subjects.append(...categories.map(category => checkbox(category, category, selectedSubjects.has(category), 'builder-choice')));
+            catalogStatus.textContent = inventory.length ? '' : 'There are no eligible subjects in this mode.';
         } catch (error) {
-            status.textContent = error.message;
+            if (version !== requestVersion) return;
+            catalogStatus.textContent = 'Could not load subjects. Try again.';
             retry.hidden = false;
         } finally {
-            loading = false;
-            showTopics();
+            if (version === requestVersion) {
+                loading = false;
+                showTopics();
+            }
         }
     }
 
-    subjects.addEventListener('change', showTopics);
+    subjects.addEventListener('change', event => {
+        const { value, checked } = event.target;
+        if (checked) {
+            selectedSubjects.add(value);
+        } else {
+            selectedSubjects.delete(value);
+            for (const [key, topic] of selectedTopics) {
+                if (topic.category === value) selectedTopics.delete(key);
+            }
+        }
+        status.textContent = '';
+        showTopics();
+    });
+
     topics.addEventListener('change', event => {
-        const index = Number(event.target.value);
-        if (event.target.checked) selected.add(index);
-        else selected.delete(index);
+        const { value, checked } = event.target;
+        if (checked) {
+            const entry = inventory.find(topic => topicKey(topic) === value);
+            selectedTopics.set(value, entry);
+        } else {
+            selectedTopics.delete(value);
+        }
+        status.textContent = '';
         updateSummary();
     });
-    mode.addEventListener('change', load);
+
+    fields.mode.addEventListener('change', load);
     retry.addEventListener('click', load);
-    form.addEventListener('change', updateSummary);
+    for (const field of [fields.count, fields.minutes, fields.difficulty, fields.penalty]) {
+        field.addEventListener('change', () => {
+            status.textContent = '';
+            updateSummary();
+        });
+    }
+
     form.addEventListener('submit', async event => {
         event.preventDefault();
-        if (starting || loading || !selected.size) return;
-        starting = true;
-        const fields = form.elements;
+        const chosen = chosenTopics();
+        if (loading || starting || !chosen.length || chosen.length > 100) return;
         const config = {
-            topics: [...selected].map(index => inventory[index]),
-            mode: mode.value,
+            topics: chosen,
+            mode: fields.mode.value,
             count: Number(fields.count.value),
             minutes: Number(fields.minutes.value),
             penalty: Number(fields.penalty.value),
-            difficulty: fields.difficulty.value.toLowerCase()
+            difficulty: fields.difficulty.value
         };
+        starting = true;
         updateSummary();
-        status.textContent = 'Checking inventory and building your test…';
+        status.textContent = 'Checking question availability\u2026';
         try {
             const attempt = await api('/attempts', 'POST', config);
-            location.assign(`/practice/attempt?id=${encodeURIComponent(attempt.id)}`);
+            location.assign('/practice/attempt?id=' + encodeURIComponent(attempt.id));
         } catch (error) {
             status.textContent = error.status === 401 ? 'Sign in again to save a test to your account.' : error.message;
-        } finally {
             starting = false;
             updateSummary();
         }
     });
 
     load();
-    api('/attempts/catalog?mode=exam').then(list => {
-        if (list.length) mode.add(new Option('Exam', 'exam'));
+    catalogFor('exam').then(list => {
+        if (list.length) {
+            fields.mode.add(new Option('Exam', 'exam'));
+            root.querySelector('[data-mode-field]').hidden = false;
+        }
     }).catch(() => {});
 }
