@@ -5,7 +5,8 @@ const page = location.pathname === '/daily-quiz';
 const status = section.querySelector('[role="status"]');
 
 try {
-    const question = await api('/discovery/daily');
+    const question = await api(page ? '/discovery/daily' : '/discovery/daily?optional=1');
+    if (!question) throw new Error('A question of the day is unavailable.');
     section.hidden = false;
     status.textContent = '';
     const heading = document.createElement('h3');

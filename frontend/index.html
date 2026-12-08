@@ -4,23 +4,43 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="google-site-verification" content="Ws3ZqsiCYCyOi7sXdCWZb42wSZeenNbldKurhmjfZ3Q" />
-    <meta name="description" content="Practice free MCQs and build custom tests by subject, topic, difficulty and time limit.">
+    <meta name="description" content="Practice free MCQs for JKSSB, JKPSC and other J&amp;K exams. Browse topic questions with answers or build a custom mock test by subject, difficulty and time limit.">
     <meta name="author" content="MCQLala">
     <meta name="robots" content="index, follow">
     <link rel="canonical" href="https://www.mcqlala.in/">
     <link rel="sitemap" type="application/xml" title="Sitemap" href="https://www.mcqlala.in/sitemap.xml">
     <title>Free MCQ Practice &amp; Custom Mock Tests | MCQLala</title>
-    <link rel="preconnect" href="https://cdnjs.cloudflare.com">
-    <link rel="dns-prefetch" href="https://cdnjs.cloudflare.com">
-    <link rel="preconnect" href="/">
-    <link rel="dns-prefetch" href="/">
-    <link rel="stylesheet" href="style.css?v=1774346226095">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css?v=1774346226095" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" media="print" onload="this.media='all'">
+    <link rel="stylesheet" href="style.css?v=1774346226095&amp;release=home-toolbar">
     <link rel="icon" type="image/svg+xml" href="favicon.svg?v=2">
     <link rel="manifest" href="manifest.json">
     <script src="/practice-theme.js?v=1"></script>
     <link rel="stylesheet" href="/practice.css?v=3"><meta property="og:type" content="website"><meta property="og:title" content="Free MCQ Practice &amp; Custom Mock Tests | MCQLala"><meta property="og:description" content="Choose your subjects and topics to create a free custom test."><meta property="og:url" content="https://www.mcqlala.in/"><meta name="theme-color" content="#0F172A">
     <link rel="stylesheet" href="/subject-directory.css?v=1">
+    <link rel="stylesheet" href="/home-layout.css?v=1">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="Free MCQ Practice &amp; Custom Mock Tests | MCQLala">
+    <meta name="twitter:description" content="Practice J&amp;K exam MCQs or create a custom test by subject, difficulty and time limit.">
+    <script type="application/ld+json">
+        {
+            "@context": "https://schema.org",
+            "@graph": [
+                {
+                    "@type": "WebSite",
+                    "@id": "https://www.mcqlala.in/#website",
+                    "url": "https://www.mcqlala.in/",
+                    "name": "MCQLala",
+                    "publisher": {"@id": "https://www.mcqlala.in/#organization"}
+                },
+                {
+                    "@type": "Organization",
+                    "@id": "https://www.mcqlala.in/#organization",
+                    "name": "MCQLala",
+                    "url": "https://www.mcqlala.in/",
+                    "logo": "https://www.mcqlala.in/favicon.svg"
+                }
+            ]
+        }
+    </script>
     <!-- Google Analytics 4 -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-363NS5QTN7"></script>
     <script>
@@ -31,13 +51,11 @@
     </script>
 </head>
 <body class="product-home">
-    <nav class="navbar">
-        <div class="nav-brand" id="navBrand">
-            <img src="favicon.svg?v=3" alt="MCQLala" class="logo-box">
-            <div class="brand-text">
-                <a class="product-brand" href="/">MCQLala</a>
-            </div>
-        </div>
+    <nav class="navbar" aria-label="Primary navigation">
+        <a class="nav-brand product-brand" href="/">
+            <img src="/favicon.svg" alt="" width="34" height="34">
+            <span>MCQLala</span>
+        </a>
 
         <ul class="nav-links" id="navLinks">
             <li><a href="/exams">Exams</a></li>
@@ -48,23 +66,28 @@
             <li><a href="/dashboard">My Learning</a></li>
         </ul>
 
-        <button class="theme-toggle" type="button" data-practice-theme-toggle hidden>Light mode</button>
-        <div class="user-profile" id="userProfile">
-            <i class="fa-solid fa-user"></i>
-            <span id="username">User</span>
-            <button id="logoutBtn" class="logout-btn">Logout</button>
+        <div class="home-toolbar">
+            <button class="theme-toggle" type="button" data-practice-theme-toggle hidden>Light mode</button>
+            <div class="home-account">
+                <a href="/login.html" id="loginBtn" class="nav-login-btn">Log in</a>
+                <details class="home-user-profile" id="userProfile">
+                    <summary>Account</summary>
+                    <div class="home-account-menu">
+                        <strong id="username">User</strong>
+                        <a href="/dashboard">My Learning</a>
+                        <button id="logoutBtn" class="logout-btn" type="button">Log out</button>
+                    </div>
+                </details>
+            </div>
+            <button class="hamburger home-menu" id="hamburgerBtn" type="button" aria-label="Menu" aria-controls="navLinks" aria-expanded="false"><span aria-hidden="true"></span></button>
         </div>
-        <a href="login.html" id="loginBtn" class="nav-login-btn" style="display:none;">
-            <i class="fa-solid fa-right-to-bracket"></i> Login
-        </a>
-        <div class="hamburger" id="hamburgerBtn"><i class="fa-solid fa-bars"></i></div>
     </nav>
 
     <main class="practice-shell" id="main">
         <section class="product-hero" aria-labelledby="home-title">
             <p class="product-eyebrow">Personalized competitive exam preparation</p>
-            <h1 id="home-title">Don’t just take tests.<br><em>Create your own.</em></h1>
-            <p class="product-intro">Choose your subjects, select your topics and create free mock tests tailored to your preparation.</p>
+            <h1 id="home-title">Practice free MCQs.<br><em>Build your own test.</em></h1>
+            <p class="product-intro">Prepare for JKSSB, JKPSC and other J&amp;K exams. Choose your subjects and topics to make a practice test.</p>
             <div class="practice-actions">
                 <a class="practice-primary" href="#custom-test">Create Your Free Test</a>
                 <a class="practice-secondary" href="/subjects">Explore MCQs</a>
@@ -74,7 +97,7 @@
         <section class="practice-panel" id="custom-test" aria-labelledby="builder-title">
             <h2 id="builder-title">Build your test</h2>
             <p>Choose subjects, select topics, then start your test. You can start as a guest.</p>
-            <div data-test-builder></div>
+            <div data-test-builder><p role="status">Loading the test builder…</p></div>
             <noscript>Enable JavaScript to build and take a custom test.</noscript>
         </section>
         <section class="practice-section">
@@ -139,9 +162,7 @@
             <div class="footer-col">
                 <div class="footer-contact-header">
                     <h3>Contact Us</h3>
-                    <div class="footer-contact-btn" id="contactBtn" title="Contact Us">
-                        <i class="fa-solid fa-envelope"></i>
-                    </div>
+                    <button class="footer-contact-btn" id="contactBtn" type="button" aria-label="Open contact form"><span aria-hidden="true">&#9993;&#65038;</span></button>
                 </div>
                 <ul>
                     <li>Email: mcqlala.admin@gmail.com</li>
@@ -161,11 +182,11 @@
         </form>
     </div>
 
-    <script src="app.js?v=1777000000000&amp;release=blueprint" defer></script>
+    <script src="app.js?v=1777000000000&amp;release=stable-home" defer></script>
 
 
     <script type="module" src="/test-builder.js"></script>
     <script type="module" src="/subject-catalog.js?v=2"></script>
-    <script type="module" src="/daily-question.js"></script>
+    <script type="module" src="/daily-question.js?v=2"></script>
 </body>
 </html>

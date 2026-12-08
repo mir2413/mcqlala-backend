@@ -1,0 +1,143 @@
+.product-home .navbar {
+    gap: clamp(8px, 1.7vw, 24px);
+    flex-wrap: nowrap;
+    min-height: 66px;
+    padding: 10px clamp(10px, 3vw, 36px);
+}
+.product-home .navbar .nav-brand {
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+}
+.product-home .nav-brand img { display: block; flex: none; }
+.product-home .navbar .nav-links {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    gap: clamp(10px, 1.65vw, 24px);
+    white-space: nowrap;
+    overflow-x: auto;
+}
+.product-home .nav-links a { text-decoration: none; color: inherit; }
+.product-home .nav-links a:hover { color: var(--text); }
+.home-toolbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.product-home .theme-toggle {
+    display: grid;
+    place-items: center;
+    width: 92px;
+    min-height: 44px;
+    padding: 0 6px;
+    margin: 0;
+    letter-spacing: 0;
+    white-space: nowrap;
+}
+.product-home .theme-toggle[hidden] { display: grid; visibility: hidden; }
+.home-account {
+    position: relative;
+    flex: 0 0 66px;
+    width: 66px;
+    height: 44px;
+}
+.home-account .nav-login-btn, .home-user-profile summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 66px;
+    height: 44px;
+    padding: 0 5px;
+    font-size: .82rem;
+    white-space: nowrap;
+}
+.home-user-profile { display: none; border: 0; }
+.home-user-profile summary {
+    list-style: none;
+    cursor: pointer;
+    border: 1px solid var(--practice-border);
+    border-radius: 9px;
+}
+.home-user-profile summary::-webkit-details-marker { display: none; }
+.home-account-menu {
+    position: absolute;
+    inset-block-start: calc(100% + 8px);
+    inset-inline-end: 0;
+    z-index: 2;
+    display: grid;
+    gap: 10px;
+    width: min(210px, calc(100vw - 32px));
+    padding: 12px;
+    border: 1px solid var(--practice-border);
+    border-radius: 12px;
+    background: var(--practice-panel);
+    overflow-wrap: anywhere;
+}
+.home-account-menu button { min-height: 36px; padding-inline: 8px; cursor: pointer; }
+.product-home .home-menu {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--practice-border);
+    border-radius: 9px;
+    background: var(--practice-panel);
+}
+.home-menu span {
+    width: 17px;
+    height: 2px;
+    border-radius: 1px;
+    background: currentColor;
+    box-shadow: 0 -5px currentColor, 0 5px currentColor;
+}
+.product-home .navbar :focus-visible {
+    outline: 3px solid #a78bfa;
+    outline-offset: 2px;
+}
+.product-home .practice-shell, .product-home .practice-bottom-nav {
+    font-family: system-ui, sans-serif;
+}
+.product-home #custom-test { scroll-margin-top: 82px; }
+:root[data-mcqlala-theme] .product-home [data-test-builder] { min-block-size: 380px; }
+@media (max-width: 1000px) {
+    .product-home .navbar .nav-links {
+        display: none;
+        position: absolute;
+        inset: 100% 0 auto;
+        overflow: auto;
+        max-height: 65vh;
+        flex-direction: column;
+        padding: 10px;
+        gap: 0;
+        background: var(--practice-panel);
+        border-bottom: 1px solid var(--practice-border);
+    }
+    .product-home .navbar .nav-links.active { display: flex; }
+    .product-home .nav-links a { display: flex; align-items: center; min-height: 44px; }
+    .product-home .home-menu { display: flex; align-items: center; justify-content: center; }
+}
+@media (max-width: 520px) {
+    .product-home .navbar .product-brand { font-size: 1rem; }
+    .product-home .theme-toggle { width: 44px; border-radius: 9px; font-size: 0; }
+    .product-home .theme-toggle::before {
+        content: "\2600\fe0e";
+        font-size: 1.2rem;
+        line-height: 1;
+    }
+    .product-home.light-mode .theme-toggle::before { content: "\263e"; }
+    .product-home .practice-shell { padding-top: 16px; }
+    .product-home .product-hero {
+        min-height: 0;
+        padding: 22px 18px;
+        border-radius: 18px;
+        margin-bottom: 20px;
+    }
+    .product-home .product-hero h1 { font-size: clamp(1.85rem, 7vw, 2.35rem); line-height: 1.09; }
+    .product-home .product-hero h1, .product-home .product-eyebrow { margin-bottom: 12px; }
+    .product-home .product-tagline { margin-top: 12px; }
+    .product-home .product-intro { font-size: .94rem; }
+    :root[data-mcqlala-theme] .product-home [data-test-builder] { min-block-size: 470px; }
+}

@@ -1,12 +1,13 @@
 const express = require('express');
 const { Subject, MCQ } = require('../models');
 const { getDbStatus } = require('../config/database');
-const { publicQuestions } = require('../utils/questionBank');
+const { publicQuestions, eligibleQuestions } = require('../utils/questionBank');
 const examPages = require('../config/examPages');
 
 const router = express.Router();
 const origin = 'https://www.mcqlala.in';
 const questionsPerSection = 10;
+const minimumIndexableQuestions = 5;
 const directoryStylesheet = '/subject-directory.css?v=1';
 const catalogScript = '/subject-catalog.js?v=2';
 
@@ -178,7 +179,9 @@ router.get('/api/discovery/daily', handle(async (req, res) => {
     const count = await MCQ.countDocuments(filter);
     const question = count ? await MCQ.findOne(filter, 'question options category topic')
         .sort({ _id: 1 }).skip(day % count).lean() : null;
-    if (!question) return res.status(404).json({ message: 'A question of the day is unavailable.' });
+    if (!question && req.query.optional !== '1') {
+        return res.status(404).json({ message: 'A question of the day is unavailable.' });
+    }
     res.json(question);
 }));
 
@@ -210,18 +213,25 @@ router.get('/api/discovery/questions', handle(async (req, res) => {
     })));
 }));
 
+async function indexableTopics(scope = {}) {
+    const groups = await MCQ.aggregate([
+        { $match: { ...eligibleQuestions('practice'), ...scope, question: { $type: 'string', $regex: /\S/ } } },
+        { $group: { _id: {
+            category: '$category', topic: '$topic',
+            question: { $toLower: { $trim: { input: '$question' } } }
+        } } },
+        { $group: { _id: { category: '$_id.category', topic: '$_id.topic' }, count: { $sum: 1 } } },
+        { $match: { count: { $gte: minimumIndexableQuestions } } }
+    ]).allowDiskUse(true);
+    return new Set(groups.map(({ _id }) => JSON.stringify([_id.category, _id.topic])));
+}
+
 router.get('/sitemap-catalog.xml', handle(async (req, res) => {
-    const [subjects, approved] = await Promise.all([
-        catalog(),
-        MCQ.aggregate([
-            { $match: { ...publicQuestions, editorialStatus: 'published' } },
-            { $group: { _id: { category: '$category', topic: '$topic' }, count: { $sum: 1 } } },
-            { $match: { count: { $gte: 5 } } }
-        ])
-    ]);
-    const topics = new Set(approved.map(({ _id }) => JSON.stringify([_id.category, _id.topic])));
-    const urls = subjects.flatMap(subject => subject.topics
-        .filter(topic => topics.has(JSON.stringify([subject.name, topic.name]))).map(topic => topic.href));
+    const [subjects, indexable] = await Promise.all([catalog(), indexableTopics()]);
+    const urls = subjects.flatMap(subject => {
+        const topics = subject.topics.filter(topic => indexable.has(JSON.stringify([subject.name, topic.name])));
+        return topics.length ? [subject.href, ...topics.map(topic => topic.href)] : [];
+    });
     res.type('xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls
         .map(path => `<url><loc>${origin + path}</loc></url>`).join('')}</urlset>`);
 }));
@@ -229,9 +239,12 @@ router.get('/sitemap-catalog.xml', handle(async (req, res) => {
 router.get('/subjects/:subject', handle(async (req, res) => {
     const subject = (await catalog()).find(item => item.slug === req.params.subject);
     if (!subject) return notFound(res);
-    const counts = await MCQ.aggregate([
-        { $match: { ...publicQuestions, category: subject.name } },
-        { $group: { _id: '$topic', total: { $sum: 1 } } }
+    const [counts, indexable] = await Promise.all([
+        MCQ.aggregate([
+            { $match: { ...publicQuestions, category: subject.name } },
+            { $group: { _id: '$topic', total: { $sum: 1 } } }
+        ]),
+        indexableTopics({ category: subject.name })
     ]);
     const questionsByTopic = new Map(counts.map(({ _id, total }) => [_id, total]));
     const description = subject.description?.trim() || `Explore topic-level practice in ${subject.name}.`;
@@ -241,7 +254,8 @@ router.get('/subjects/:subject', handle(async (req, res) => {
     });
     renderPage(res, {
         title: `${subject.name} MCQ Topics`, description,
-        path: subject.href, crumbs: [{ name: subject.name, href: subject.href }], indexable: false,
+        path: subject.href, crumbs: [{ name: subject.name, href: subject.href }],
+        indexable: subject.topics.some(topic => indexable.has(JSON.stringify([subject.name, topic.name]))),
         stylesheet: directoryStylesheet, panelClass: 'subject-directory',
         intro: `<header class="subject-hero">
             <p class="directory-count">${countLabel(subject.topics.length, 'topic')}</p>
@@ -333,10 +347,10 @@ router.get('/mcqs/:subject/:topic', handle(async (req, res) => {
     const sectionCount = Math.max(1, Math.ceil(total / questionsPerSection));
     if (section > sectionCount) return res.status(404).type('text').send('Question section not found.');
     const offset = (section - 1) * questionsPerSection;
-    const [questions, approvedCount] = await Promise.all([
+    const [questions, indexable] = await Promise.all([
         MCQ.find(filter, 'question options correctAnswer explanation source').sort({ _id: 1 })
             .skip(offset).limit(questionsPerSection).lean(),
-        section === 1 ? MCQ.countDocuments({ ...filter, editorialStatus: 'published' }) : 0
+        section === 1 && !rawQuestionId ? indexableTopics({ category: subject.name, topic: topic.name }) : null
     ]);
     const quiz = `/quiz.html?${new URLSearchParams({ topic: topic.name, category: subject.name })}`;
     const body = `<div data-topic-practice="${topic.href}" id="topic-questions">
@@ -353,7 +367,7 @@ router.get('/mcqs/:subject/:topic', handle(async (req, res) => {
     renderPage(res, {
         title: `${topic.name} MCQs`, description: `Practice ${topic.name} questions from ${subject.name}.`, path: topic.href,
         crumbs: [{ name: subject.name, href: subject.href }, { name: topic.name, href: topic.href }],
-        indexable: section === 1 && !rawQuestionId && approvedCount >= 5,
+        indexable: Boolean(indexable?.size),
         panelClass: 'topic-practice',
         stylesheet: '/topic-practice.css?v=1',
         script: '/topic-practice.js?v=1',

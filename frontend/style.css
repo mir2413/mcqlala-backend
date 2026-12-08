@@ -1891,7 +1891,7 @@ body.light-mode .theme-toggle:hover {
         min-height: 48px;
     }
     
-    button {
+    button:not(:where(.home-toolbar > button)) {
         padding: 14px 20px !important;
         font-size: 15px !important;
         min-height: 48px;

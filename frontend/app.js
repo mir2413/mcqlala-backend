@@ -162,17 +162,10 @@ async function loadNavLinks() {
         return;
     }
 
-    navLinksContainer.innerHTML = '';
+    const isHome = document.body.classList.contains('product-home');
+    if (!isHome) navLinksContainer.replaceChildren();
 
-    // Always add Home and Study Materials first
-    const defaultLinks = document.body.classList.contains('product-home') ? [
-        { text: 'Exams', icon: 'fa-solid fa-graduation-cap', link: '/exams' },
-        { text: 'Subjects', icon: 'fa-solid fa-book-open', link: '/subjects' },
-        { text: 'Practice', icon: 'fa-solid fa-pen', link: '/practice/custom-test' },
-        { text: 'Tests', icon: 'fa-solid fa-list-check', link: '/test-series' },
-        { text: 'Resources', icon: 'fa-solid fa-book', link: '/previous-year-papers' },
-        { text: 'My Learning', icon: 'fa-solid fa-user', link: '/dashboard' }
-    ] : [
+    const defaultLinks = isHome ? [] : [
         { text: 'Home', icon: 'fa-solid fa-house', link: 'index.html' },
         { text: 'Study Materials', icon: 'fa-solid fa-book', link: 'pdfs.html' }
     ];
@@ -202,7 +195,7 @@ async function loadNavLinks() {
     });
 
     // Track added links to avoid duplicates
-    const addedLinks = defaultLinks.map(item => item.link);
+    const addedLinks = new Set(Array.from(navLinksContainer.querySelectorAll('a'), item => item.href));
 
     try {
         const response = await fetch(`${API_BASE_URL}/navitems`);
@@ -212,8 +205,9 @@ async function loadNavLinks() {
         items.forEach(item => {
             const itemLink = String(item.link || item.path || item.url || '#').substring(0, 2048);
             // Skip if already added
-            if (addedLinks.includes(itemLink)) return;
-            addedLinks.push(itemLink);
+            const url = new URL(itemLink, location.href);
+            if (!['http:', 'https:'].includes(url.protocol) || addedLinks.has(url.href)) return;
+            addedLinks.add(url.href);
 
             const li = document.createElement('li');
             const link = document.createElement('a');
@@ -232,7 +226,7 @@ async function loadNavLinks() {
             const text = document.createElement('span');
             text.textContent = String(item.text || item.name || item.title || 'Link').substring(0, 200);
             
-            link.appendChild(icon);
+            if (!isHome) link.appendChild(icon);
             link.appendChild(text);
             li.appendChild(link);
             navLinksContainer.appendChild(li);
@@ -246,7 +240,8 @@ async function loadNavLinks() {
 function toggleMobileMenu() {
     const navLinks = document.querySelector('.nav-links');
     if (navLinks) {
-        navLinks.classList.toggle('active');
+        const isOpen = navLinks.classList.toggle('active');
+        document.getElementById('hamburgerBtn')?.setAttribute('aria-expanded', isOpen);
     }
 }
 
@@ -447,7 +442,7 @@ window.loadSiteSettings = async function() {
         if (footerInput && data.footer) footerInput.value = data.footer;
         
         // Update live elements
-        if (data.title) document.title = data.title;
+        if (data.title && !document.body.classList.contains('product-home')) document.title = data.title;
         const footerEl = document.querySelector('footer p') || document.querySelector('.footer-content p');
         if (footerEl && data.footer) footerEl.textContent = data.footer;
 
@@ -1077,9 +1072,15 @@ document.addEventListener('DOMContentLoaded', () => {
     
     // Hamburger menu
     const hamburgerBtn = document.getElementById('hamburgerBtn');
-    if (hamburgerBtn) hamburgerBtn.addEventListener('click', toggleMobileMenu);
-    
-    if (searchInput) searchInput.addEventListener('keyup', filterCards);
+    if (hamburgerBtn) {
+        hamburgerBtn.addEventListener('click', toggleMobileMenu);
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && hamburgerBtn.getAttribute('aria-expanded') === 'true') {
+                toggleMobileMenu();
+                hamburgerBtn.focus();
+            }
+        });
+    }
     
     // Contact popup toggle
     const contactBtn = document.getElementById('contactBtn');

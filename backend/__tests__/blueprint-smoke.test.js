@@ -150,6 +150,7 @@ const mongoUri = process.env.MCQLALA_TEST_MONGO_URI;
         expect(first.text).not.toContain('>Public fixture 15<');
         const second = await request(app).get(`${path}?section=2`).expect(200);
         expect(second.text).toContain('aria-current="page">Section 2');
+        expect(second.text).toContain('content="noindex, follow"');
         expect(second.text).toContain('>Public fixture 15<');
         expect(second.text).not.toContain('>Public fixture 0<');
         expect(second.text).not.toContain('Private fixture');
@@ -161,5 +162,25 @@ const mongoUri = process.env.MCQLALA_TEST_MONGO_URI;
             .expect('Location', `${path}?section=2#q-${focused.id}`);
         await request(app).get(`${path}?section=1`).expect(301).expect('Location', path);
         await request(app).get(`${path}?section=4`).expect(404);
+    });
+
+    test('indexes substantial legacy practice topics and excludes thin, draft and reserved content', async () => {
+        const category = 'Legacy indexing fixture';
+        const subject = '/subjects/legacy-indexing-fixture';
+        const topicUrl = '/mcqs/legacy-indexing-fixture/';
+        await Subject.create({ name: category, topics: [{ name: 'Substantial' }, { name: 'Thin' }] });
+        await MCQ.insertMany([
+            ...Array.from({ length: 5 }, (_, i) => ({ ...question(`Legacy fixture ${i}`), category, topic: 'Substantial' })),
+            ...Array.from({ length: 5 }, () => ({ ...question('Duplicate fixture'), category, topic: 'Thin' })),
+            { ...question('Unpublished fixture', 'draft'), category, topic: 'Thin' },
+            { ...question('Reserved fixture', 'exam', true), category, topic: 'Thin' }
+        ]);
+        expect((await request(app).get(subject).expect(200)).text).toContain('content="index, follow"');
+        expect((await request(app).get(`${topicUrl}substantial`).expect(200)).text).toContain('content="index, follow"');
+        expect((await request(app).get(`${topicUrl}thin`).expect(200)).text).toContain('content="noindex, follow"');
+        const sitemap = await request(app).get('/sitemap-catalog.xml').expect(200);
+        expect(sitemap.text).toContain(`${subject}</loc>`);
+        expect(sitemap.text).toContain(`${topicUrl}substantial</loc>`);
+        expect(sitemap.text).not.toContain(`${topicUrl}thin</loc>`);
     });
 });
