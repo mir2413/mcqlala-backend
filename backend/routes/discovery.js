@@ -89,16 +89,42 @@ function notFound(res) {
     res.status(404).type('text').send('This subject or topic was not found.');
 }
 
+function renderTopicTile(title, href, description) {
+    return `<li><a class="topic-tile" href="${escapeHtml(href)}">
+        <span class="topic-tile-content">
+            <span class="topic-tile-title">${escapeHtml(title)}</span>
+            <span class="topic-tile-meta">${escapeHtml(description)}</span>
+        </span>
+        <span class="directory-arrow" aria-hidden="true"></span>
+    </a></li>`;
+}
+
+function renderExamGroups(groups) {
+    return groups.map(({ title, cards }, index) => `<section class="practice-section" aria-labelledby="exam-group-${index}">
+        <h2 id="exam-group-${index}">${escapeHtml(title)}</h2>
+        <ul class="topic-grid">${cards.map(card => renderTopicTile(...card)).join('')}</ul>
+    </section>`).join('');
+}
+
 for (const [path, page] of Object.entries(examPages)) {
     const crumbs = path.split('/').slice(1).map((segment, index, parts) => {
         const href = '/' + parts.slice(0, index + 1).join('/');
         return { name: examPages[href].title, href };
     });
-    router.get(path, (req, res) => renderPage(res, {
-        title: page.title, description: page.description, path, crumbs, subjectSection: false, indexable: true,
-        body: (page.paragraphs || []).map(text => `<p>${escapeHtml(text)}</p>`).join('') +
-            `<ul>${page.links.map(([name, href]) => `<li>${link(href, name)}</li>`).join('')}</ul>`
-    }));
+    router.get(path, (req, res) => {
+        const { title, description, paragraphs = [], groups, links = [] } = page;
+        const layout = groups ? {
+            stylesheet: directoryStylesheet,
+            panelClass: 'subject-directory',
+            intro: `<header class="subject-hero"><h1>${escapeHtml(title)}</h1>
+                <p class="subject-hero-description">${escapeHtml(description)}</p></header>`,
+            body: renderExamGroups(groups)
+        } : {
+            body: paragraphs.map(text => `<p>${escapeHtml(text)}</p>`).join('') +
+                `<ul>${links.map(([name, href]) => `<li>${link(href, name)}</li>`).join('')}</ul>`
+        };
+        renderPage(res, { title, description, path, crumbs, subjectSection: false, indexable: true, ...layout });
+    });
 }
 
 function countLabel(total, label) {
@@ -210,13 +236,7 @@ router.get('/subjects/:subject', handle(async (req, res) => {
     const description = subject.description?.trim() || `Explore topic-level practice in ${subject.name}.`;
     const topicCards = subject.topics.map(topic => {
         const questions = questionsByTopic.get(topic.name) || 0;
-        return `<li><a class="topic-tile" href="${escapeHtml(topic.href)}">
-            <span class="topic-tile-content">
-                <span class="topic-tile-title">${escapeHtml(topic.name)}</span>
-                <span class="topic-tile-meta">${questions ? countLabel(questions, 'question') : 'No questions yet'}</span>
-            </span>
-            <span class="directory-arrow" aria-hidden="true"></span>
-        </a></li>`;
+        return renderTopicTile(topic.name, topic.href, questions ? countLabel(questions, 'question') : 'No questions yet');
     });
     renderPage(res, {
         title: `${subject.name} MCQ Topics`, description,

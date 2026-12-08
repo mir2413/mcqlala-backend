@@ -8,10 +8,21 @@ module.exports = {
     '/exams': {
         title: 'Competitive Exams',
         description: 'Find official recruitment notices and preparation resources for Jammu and Kashmir examinations.',
-        links: [
-            ['Jammu and Kashmir Services Selection Board (JKSSB)', '/exams/jkssb'],
-            ['Jammu and Kashmir Public Service Commission (JKPSC)', '/exams/jkpsc'],
-            ['Previous-year papers', '/previous-year-papers'], customTest
+        groups: [
+            {
+                title: 'Exam boards',
+                cards: [
+                    ['JKSSB', '/exams/jkssb', 'Jammu and Kashmir Services Selection Board'],
+                    ['JKPSC', '/exams/jkpsc', 'Jammu and Kashmir Public Service Commission']
+                ]
+            },
+            {
+                title: 'Practice resources',
+                cards: [
+                    ['Previous-year papers', '/previous-year-papers', 'Find question papers published by the recruiting board.'],
+                    [...customTest, 'Choose your subjects, topics, difficulty and time limit.']
+                ]
+            }
         ]
     },
     '/exams/jkssb': {
