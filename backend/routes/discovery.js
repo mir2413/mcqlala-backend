@@ -306,7 +306,7 @@ function renderQuestion(question, number, href) {
         <fieldset class="mcq-options" aria-labelledby="prompt-${id}">
             ${options.map((option, index) => `<label>
                 <span aria-hidden="true" class="mcq-letter">${String.fromCharCode(65 + index)}.</span>
-                <input type="radio" name="answer-${id}" value="${index}">
+                <input type="radio" name="answer-${id}" value="${index}" autocomplete="off">
                 <span>${escapeHtml(option)}</span>
                 <span class="mcq-option-mark" aria-hidden="true"></span>
             </label>`).join('')}
@@ -357,7 +357,11 @@ router.get('/mcqs/:subject/:topic', handle(async (req, res) => {
         <details class="mcq-saved" data-saved-questions hidden><summary>Saved questions</summary><ul></ul></details>
         ${questions.length ? `
             ${renderSections(topic.href, section, sectionCount)}
-            <p class="mcq-range">Questions ${offset + 1}–${offset + questions.length} of ${total}</p>
+            <div class="mcq-practice-controls">
+                <p class="mcq-range">Questions ${offset + 1}–${offset + questions.length} of ${total}</p>
+                <button class="practice-secondary" type="button" data-restart-practice hidden>Practice again</button>
+            </div>
+            <p class="mcq-restart-status" data-restart-status role="status"></p>
             ${questions.map((question, index) => renderQuestion(question, offset + index + 1, topic.href)).join('')}
             ${sectionCount > 1 ? `<nav class="mcq-page-links" aria-label="Previous or next section">
                 ${section > 1 ? link(`${sectionUrl(topic.href, section - 1)}#topic-questions`, 'Previous section') : ''}
@@ -369,8 +373,8 @@ router.get('/mcqs/:subject/:topic', handle(async (req, res) => {
         crumbs: [{ name: subject.name, href: subject.href }, { name: topic.name, href: topic.href }],
         indexable: Boolean(indexable?.size),
         panelClass: 'topic-practice',
-        stylesheet: '/topic-practice.css?v=1',
-        script: '/topic-practice.js?v=1',
+        stylesheet: '/topic-practice.css?v=2',
+        script: '/topic-practice.js?v=2',
         body
     });
 }));

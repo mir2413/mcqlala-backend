@@ -1,6 +1,8 @@
 const practice = document.querySelector('[data-topic-practice]');
 const topic = practice.dataset.topicPractice;
 const savedList = practice.querySelector('[data-saved-questions]');
+const restart = practice.querySelector('[data-restart-practice]');
+const restartStatus = practice.querySelector('[data-restart-status]');
 const bookmarkKey = `mcqlala.saved:${topic}`;
 const responseKey = `mcqlala.responses:${topic}`;
 const cards = [...practice.querySelectorAll('.mcq-card')];
@@ -69,15 +71,25 @@ function renderBookmarks() {
     }
 }
 
-function restoreResponses() {
+function restoreResponses(closeSolutions = false) {
     for (const card of cards) {
         const choice = answers[card.id];
-        if (Number.isInteger(choice)) {
-            const input = card.querySelector(`input[value="${choice}"]`);
-            if (input) input.checked = true;
+        for (const input of card.querySelectorAll('input[type="radio"]')) {
+            input.checked = Number(input.value) === choice;
         }
+        if (closeSolutions) card.querySelector('.mcq-solution').open = false;
         renderFeedback(card);
     }
+}
+
+if (restart) {
+    restart.hidden = false;
+    restart.addEventListener('click', () => {
+        answers = {};
+        saveState('sessionStorage', responseKey, answers);
+        restoreResponses(true);
+        restartStatus.textContent = 'Answers cleared. You can practise this topic again.';
+    });
 }
 
 for (const card of cards) {
@@ -85,6 +97,7 @@ for (const card of cards) {
     card.querySelector('.mcq-options').addEventListener('change', event => {
         answers[card.id] = Number(event.target.value);
         saveState('sessionStorage', responseKey, answers);
+        restartStatus.textContent = '';
         renderFeedback(card);
     });
     card.querySelector('[data-save-question]').addEventListener('click', () => {
@@ -99,7 +112,8 @@ window.addEventListener('pageshow', event => {
     if (!event.persisted) return;
     answers = readState('sessionStorage', responseKey);
     bookmarks = readState('localStorage', bookmarkKey);
-    restoreResponses();
+    restoreResponses(true);
+    if (restartStatus) restartStatus.textContent = '';
     renderBookmarks();
 });
 
