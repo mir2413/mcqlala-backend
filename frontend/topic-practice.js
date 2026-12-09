@@ -3,8 +3,17 @@ const topic = practice.dataset.topicPractice;
 const savedList = practice.querySelector('[data-saved-questions]');
 const restart = practice.querySelector('[data-restart-practice]');
 const restartStatus = practice.querySelector('[data-restart-status]');
+const continueLink = practice.querySelector('[data-continue-practice]');
+const progressLabel = practice.querySelector('[data-practice-progress]');
+const progressMeter = practice.querySelector('[data-practice-meter]');
+const optionsMenu = practice.querySelector('[data-practice-menu]');
+const nextSectionLink = practice.querySelector('[data-next-section]');
+const section = Number(practice.dataset.section);
+const sectionCount = Number(practice.dataset.sectionCount);
+const total = Number(practice.dataset.total);
 const bookmarkKey = `mcqlala.saved:${topic}`;
-const responseKey = `mcqlala.responses:${topic}`;
+const progressKey = `mcqlala.progress:${topic}`;
+const legacyKey = `mcqlala.responses:${topic}`;
 const cards = [...practice.querySelectorAll('.mcq-card')];
 
 function readState(storage, key) {
@@ -19,13 +28,95 @@ function readState(storage, key) {
 function saveState(storage, key, value) {
     try {
         window[storage].setItem(key, JSON.stringify(value));
+        return true;
     } catch {
         // The current page still supports practice if browser storage is unavailable.
+        return false;
     }
 }
 
-let answers = readState('sessionStorage', responseKey);
+function readProgress() {
+    const stored = ['localStorage', 'sessionStorage'].map(storage => readState(storage, progressKey))
+        .filter(data => data.answers && typeof data.answers === 'object' && !Array.isArray(data.answers))
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+    if (!stored) return null;
+    return {
+        answers: stored.answers,
+        total,
+        completed: stored.total === total && Array.isArray(stored.completed) ? stored.completed : [],
+        lastSection: Number.isInteger(stored.lastSection) && stored.lastSection >= 1 && stored.lastSection <= sectionCount
+            ? stored.lastSection : 1
+    };
+}
+
+function saveProgress() {
+    progress.updatedAt = Date.now();
+    if (!saveState('localStorage', progressKey, progress)) saveState('sessionStorage', progressKey, progress);
+}
+
+let progress = readProgress() || { answers: readState('sessionStorage', legacyKey), total, completed: [], lastSection: 1 };
 let bookmarks = readState('localStorage', bookmarkKey);
+
+function answered(card) {
+    const choice = progress.answers[card.id];
+    return Number.isInteger(choice) && Boolean(card.querySelector(`input[value="${choice}"]`));
+}
+
+function sectionHref(number, hash = 'topic-questions') {
+    return `${topic}${number === 1 ? '' : '?section=' + number}#${hash}`;
+}
+
+function resumeAt(preferred, unanswered) {
+    for (let step = 0; step < sectionCount; step++) {
+        const number = (preferred - 1 + step) % sectionCount + 1;
+        if (number === section) {
+            if (unanswered) return '#' + unanswered.id;
+        } else if (!progress.completed.includes(number)) {
+            return sectionHref(number, 'next-unanswered');
+        }
+    }
+    return '';
+}
+
+function setPracticeLink(anchor, href, text) {
+    anchor.hidden = !href;
+    if (href) anchor.href = href;
+    else anchor.removeAttribute('href');
+    anchor.textContent = text;
+}
+
+function renderProgress() {
+    if (!progressLabel) return;
+    const answeredTotal = Math.min(total, Object.entries(progress.answers)
+        .filter(([id, choice]) => /^q-[a-f\d]{24}$/i.test(id) && Number.isInteger(choice) && choice >= 0).length);
+    const unanswered = cards.find(card => !answered(card));
+    const resumeSection = section === 1 && !location.hash ? progress.lastSection : section;
+    const href = resumeAt(resumeSection, unanswered);
+    progressMeter.value = answeredTotal;
+    progressMeter.hidden = false;
+    progressLabel.hidden = false;
+    progressLabel.textContent = href ? `${answeredTotal} of ${total} answered` : `Topic complete · ${answeredTotal} of ${total} answered`;
+    optionsMenu.hidden = false;
+    restart.disabled = answeredTotal === 0;
+    setPracticeLink(continueLink, href, answeredTotal ? 'Continue practice' : 'Start practice');
+
+    let nextUnanswered = null;
+    for (const card of [...cards].reverse()) {
+        const nextLink = card.querySelector('[data-next-practice]');
+        if (answered(card)) {
+            const nextHref = nextUnanswered
+                ? '#' + nextUnanswered.id
+                : resumeAt(section, unanswered);
+            const nextLabel = nextSectionLink && nextHref === sectionHref(section + 1, 'next-unanswered')
+                ? nextSectionLink.textContent
+                : nextHref.startsWith('#') ? 'Next question' : 'Continue practice';
+            setPracticeLink(nextLink, nextHref, nextLabel);
+        } else {
+            nextUnanswered = card;
+            setPracticeLink(nextLink, '', 'Next question');
+        }
+    }
+}
 
 function renderFeedback(card) {
     const selected = card.querySelector('input:checked');
@@ -73,7 +164,7 @@ function renderBookmarks() {
 
 function restoreResponses(closeSolutions = false) {
     for (const card of cards) {
-        const choice = answers[card.id];
+        const choice = progress.answers[card.id];
         for (const input of card.querySelectorAll('input[type="radio"]')) {
             input.checked = Number(input.value) === choice;
         }
@@ -83,22 +174,33 @@ function restoreResponses(closeSolutions = false) {
 }
 
 if (restart) {
-    restart.hidden = false;
     restart.addEventListener('click', () => {
-        answers = {};
-        saveState('sessionStorage', responseKey, answers);
+        if (!window.confirm('Reset your answers and progress for this topic?')) return;
+        progress = { answers: {}, total, completed: [], lastSection: 1 };
+        saveProgress();
         restoreResponses(true);
-        restartStatus.textContent = 'Answers cleared. You can practise this topic again.';
+        optionsMenu.open = false;
+        renderProgress();
+        restartStatus.textContent = 'Topic progress reset.';
+        if (section !== 1) location.assign(sectionHref(1));
     });
 }
 
 for (const card of cards) {
     card.querySelector('.mcq-solution').addEventListener('toggle', () => renderFeedback(card));
     card.querySelector('.mcq-options').addEventListener('change', event => {
-        answers[card.id] = Number(event.target.value);
-        saveState('sessionStorage', responseKey, answers);
+        progress = readProgress() || progress;
+        progress.answers[card.id] = Number(event.target.value);
+        if (cards.every(answered)) {
+            if (!progress.completed.includes(section)) progress.completed.push(section);
+        } else {
+            progress.completed = progress.completed.filter(number => number !== section);
+        }
+        progress.lastSection = section;
+        saveProgress();
         restartStatus.textContent = '';
-        renderFeedback(card);
+        restoreResponses();
+        renderProgress();
     });
     card.querySelector('[data-save-question]').addEventListener('click', () => {
         if (Object.hasOwn(bookmarks, card.id)) delete bookmarks[card.id];
@@ -108,14 +210,29 @@ for (const card of cards) {
     });
 }
 
-window.addEventListener('pageshow', event => {
-    if (!event.persisted) return;
-    answers = readState('sessionStorage', responseKey);
+function syncFromStorage() {
+    progress = readProgress() || progress;
     bookmarks = readState('localStorage', bookmarkKey);
     restoreResponses(true);
     if (restartStatus) restartStatus.textContent = '';
     renderBookmarks();
+    renderProgress();
+}
+
+window.addEventListener('pageshow', event => {
+    if (event.persisted) syncFromStorage();
+});
+window.addEventListener('storage', event => {
+    if (event.key === progressKey || event.key === bookmarkKey) syncFromStorage();
 });
 
 restoreResponses();
 renderBookmarks();
+renderProgress();
+if (location.hash === '#next-unanswered') {
+    const target = cards.find(card => !answered(card));
+    if (target) {
+        location.replace('#' + target.id);
+        target.focus({ preventScroll: true });
+    }
+}

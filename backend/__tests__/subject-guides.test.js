@@ -141,6 +141,26 @@ test('every published topic has at least 200 words of study content on its first
     expect(laterSection.text).not.toContain('id="topic-study"');
 });
 
+test('topic practice displays progress controls and the exact size of the next set', async () => {
+    const bank = Array.from({ length: 12 }, (_, index) => ({
+        _id: String(index + 1).padStart(24, '0'), question: `Question ${index + 1}`,
+        options: ['First', 'Second'], correctAnswer: 0
+    }));
+    MCQ.countDocuments.mockResolvedValue(bank.length);
+    MCQ.find.mockImplementation(() => ({
+        sort: () => ({ skip: offset => query(bank.slice(offset, offset + 10)) })
+    }));
+    const topic = '/mcqs/ancient-history/stone-age';
+    const first = await request(app).get(topic).expect(200);
+    expect(first.text).toContain('data-section="1" data-section-count="2" data-total="12"');
+    expect(first.text).toContain('data-practice-meter max="12"');
+    expect(first.text).toContain('data-next-section>Next 2 questions</a>');
+    expect(first.text).toContain('data-practice-menu hidden');
+    const last = await request(app).get(topic + '?section=2').expect(200);
+    expect(last.text).toContain('data-section="2" data-section-count="2"');
+    expect(last.text).not.toContain('data-next-section');
+});
+
 test('only presents reviewed public question samples and escapes their text', async () => {
     published = { ...guides[0], sampleQuestionIds: [], sampleQuestionReviews: [] };
     const findFilter = MCQ.find;

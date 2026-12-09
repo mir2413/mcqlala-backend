@@ -401,7 +401,7 @@ function renderQuestion(question, number, href) {
     const options = question.options || [];
     const answer = options[question.correctAnswer];
     const correct = Number.isInteger(question.correctAnswer) && answer ? question.correctAnswer : -1;
-    return `<article class="mcq-card" id="q-${id}" data-correct-option="${correct}">
+    return `<article class="mcq-card" id="q-${id}" data-correct-option="${correct}" tabindex="-1">
         <h2 id="prompt-${id}"><span class="mcq-number">${number}</span><span data-question-text>${escapeHtml(question.question)}</span></h2>
         <fieldset class="mcq-options" aria-labelledby="prompt-${id}">
             ${options.map((option, index) => `<label>
@@ -421,6 +421,7 @@ function renderQuestion(question, number, href) {
             </details>
             <button class="practice-secondary" type="button" data-save-question aria-label="Save question" aria-pressed="false" hidden>Save</button>
             <a class="practice-secondary" href="${href}?question=${id}#q-${id}">Question link</a>
+            <a class="practice-primary mcq-next-question" data-next-practice hidden>Next question</a>
         </div>
     </article>`;
 }
@@ -465,19 +466,30 @@ router.get('/mcqs/:subject/:topic', handle(async (req, res) => {
     const description = summary && summary.length > 160 ? summary.slice(0, 157).replace(/\s+\S*$/, '') + '…'
         : summary || practiceDescription;
     const quiz = `/quiz.html?${new URLSearchParams({ topic: topic.name, category: subject.name })}`;
-    const body = `<div data-topic-practice="${topic.href}" id="topic-questions">
+    const nextCount = Math.min(questionsPerSection, total - offset - questionsPerSection);
+    const body = `<div data-topic-practice="${topic.href}" data-section="${section}" data-section-count="${sectionCount}" data-total="${total}" id="topic-questions">
         <details class="mcq-saved" data-saved-questions hidden><summary>Saved questions</summary><ul></ul></details>
         ${questions.length ? `
             ${renderSections(topic.href, section, sectionCount)}
             <div class="mcq-practice-controls">
-                <p class="mcq-range">Questions ${offset + 1}–${offset + questions.length} of ${total}</p>
-                <button class="practice-secondary" type="button" data-restart-practice hidden>Practice again</button>
+                <div class="mcq-progress">
+                    <p class="mcq-range">Questions ${offset + 1}–${offset + questions.length} of ${total}</p>
+                    <p data-practice-progress class="mcq-progress-label" role="status" hidden></p>
+                    <progress data-practice-meter max="${total}" value="0" aria-label="Topic progress" hidden></progress>
+                </div>
+                <div class="mcq-practice-actions">
+                    <a class="practice-primary" data-continue-practice hidden>Continue practice</a>
+                    <details class="mcq-practice-menu" data-practice-menu hidden>
+                        <summary class="practice-secondary">Options</summary>
+                        <button class="practice-secondary" type="button" data-restart-practice>Reset topic progress</button>
+                    </details>
+                </div>
             </div>
             <p class="mcq-restart-status" data-restart-status role="status"></p>
             ${questions.map((question, index) => renderQuestion(question, offset + index + 1, topic.href)).join('')}
             ${sectionCount > 1 ? `<nav class="mcq-page-links" aria-label="Previous or next section">
-                ${section > 1 ? link(`${sectionUrl(topic.href, section - 1)}#topic-questions`, 'Previous section') : ''}
-                ${section < sectionCount ? link(`${sectionUrl(topic.href, section + 1)}#topic-questions`, 'Next section') : ''}
+                ${section > 1 ? `<a class="practice-secondary" href="${sectionUrl(topic.href, section - 1)}#topic-questions">Previous section</a>` : ''}
+                ${section < sectionCount ? `<a class="practice-primary" href="${sectionUrl(topic.href, section + 1)}#topic-questions" data-next-section>Next ${nextCount} ${nextCount === 1 ? 'question' : 'questions'}</a>` : ''}
             </nav>` : ''}` : '<p>There are no public questions in this topic yet.</p>'}
     </div><div class="practice-actions">${questions.length ? link(quiz, 'Take topic quiz') : ''}${link('/practice/custom-test', 'Build a custom test')}</div>${studyGuide}`;
     renderPage(res, {
@@ -487,8 +499,8 @@ router.get('/mcqs/:subject/:topic', handle(async (req, res) => {
         crumbs: [{ name: subject.name, href: subject.href }, { name: topic.name, href: topic.href }],
         indexable: Boolean(indexable?.size),
         panelClass: 'topic-practice',
-        stylesheet: '/topic-practice.css?v=3',
-        script: '/topic-practice.js?v=2',
+        stylesheet: '/topic-practice.css?v=4',
+        script: '/topic-practice.js?v=3',
         body
     });
 }));
