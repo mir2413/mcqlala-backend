@@ -1,6 +1,7 @@
 import { api } from './practice-api.js';
 
 const builder = document.querySelector('[data-test-builder]');
+const maxQuestions = 100;
 if (builder) initBuilder(builder);
 
 function optionList(values, suffix = '') {
@@ -35,13 +36,14 @@ function initBuilder(root) {
         '  </fieldset>',
         '  <fieldset class="builder-section">',
         '      <legend>Topics</legend>',
+        '      <label class="builder-allocation">Question counts <select name="allocation"><option value="automatic">Automatic</option><option value="manual">Set per topic</option></select></label>',
         '      <div data-topics class="builder-topics"></div>',
         '  </fieldset>',
         '  <details class="builder-settings">',
         '      <summary><span>Test settings</span><span class="builder-defaults" data-defaults></span></summary>',
         '      <div class="builder-fields">',
         '          <label data-mode-field hidden>Mode <select name="mode"><option value="practice">Practice</option></select></label>',
-        '          <label>Questions <select name="count">' + optionList([10, 25, 50, 100]) + '</select></label>',
+        '          <label data-total-field>Questions <select name="count">' + optionList([10, 25, 50, 100]) + '</select></label>',
         '          <label>Time <select name="minutes">' + optionList([15, 30, 60, 90], ' min') + '</select></label>',
         '          <label>Difficulty <select name="difficulty"><option value="mixed">Mixed</option><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label>',
         '          <label>Penalty per wrong answer <select name="penalty"><option value="0">None</option>' + optionList([0.25, 0.5, 1]) + '</select></label>',
@@ -66,6 +68,7 @@ function initBuilder(root) {
     const status = root.querySelector('[data-status]');
     const summary = root.querySelector('[data-summary]');
     const settingsSummary = root.querySelector('[data-defaults]');
+    const totalField = root.querySelector('[data-total-field]');
     const retry = root.querySelector('[data-retry]');
     const start = root.querySelector('[data-start]');
     const selectedSubjects = new Set();
@@ -87,24 +90,47 @@ function initBuilder(root) {
     }
 
     function chosenTopics() {
-        return inventory.filter(topic => selectedTopics.has(topicKey(topic)));
+        return inventory.map(topic => selectedTopics.get(topicKey(topic))).filter(Boolean);
+    }
+
+    function testSize(chosen) {
+        const manual = fields.allocation.value === 'manual';
+        const invalid = manual && chosen.some(topic => !Number.isInteger(topic.count) || topic.count < 1 || topic.count > maxQuestions);
+        const total = manual ? chosen.reduce((sum, topic) => sum + topic.count, 0) : Number(fields.count.value);
+        return { manual, invalid, total };
     }
 
     function updateSummary() {
-        const count = chosenTopics().length;
-        settingsSummary.textContent = fields.count.value + ' questions \u00b7 ' + fields.minutes.value + ' min';
+        const chosen = chosenTopics();
+        const count = chosen.length;
+        const { manual, invalid, total } = testSize(chosen);
+        const totalLabel = total === 1 ? '1 question' : total + ' questions';
+        totalField.hidden = manual;
+        fields.count.disabled = manual;
+        settingsSummary.textContent = (invalid ? 'Set topic counts' : totalLabel) + ' \u00b7 ' + fields.minutes.value + ' min';
         if (fields.mode.value === 'exam') settingsSummary.textContent = 'Exam \u00b7 ' + settingsSummary.textContent;
-        start.disabled = loading || starting || count === 0 || count > 100;
+        start.disabled = loading || starting || count === 0 || count > maxQuestions || invalid || total > maxQuestions;
         start.textContent = starting ? 'Building test\u2026' : 'Start test';
-        if (count > 100) {
+        if (count > maxQuestions) {
             summary.textContent = 'Choose up to 100 topics.';
+        } else if (invalid) {
+            summary.textContent = 'Enter a whole number from 1 to 100 for each selected topic.';
+        } else if (total > maxQuestions) {
+            summary.textContent = totalLabel + ' selected. The test limit is 100 questions.';
         } else if (count > 0) {
-            summary.textContent = count === 1 ? '1 topic selected' : count + ' topics selected';
+            const topicsLabel = count === 1 ? '1 topic selected' : count + ' topics selected';
+            summary.textContent = manual ? topicsLabel + ' \u00b7 ' + totalLabel : topicsLabel;
         } else {
             summary.textContent = subjects.querySelector('input:checked')
                 ? 'Choose at least one topic.'
                 : '';
         }
+    }
+
+    function showCount(card, selected) {
+        const control = card.querySelector('.builder-topic-count');
+        control.hidden = !selected || fields.allocation.value !== 'manual';
+        control.querySelector('input').disabled = control.hidden;
     }
 
     function showTopics() {
@@ -130,7 +156,25 @@ function initBuilder(root) {
             grid.className = 'builder-topic-grid';
             for (const entry of entries) {
                 const key = topicKey(entry);
-                grid.append(checkbox(entry.topic, key, selectedTopics.has(key), 'builder-choice'));
+                const selected = selectedTopics.get(key);
+                const card = document.createElement('div');
+                card.className = 'builder-topic-card';
+                const control = document.createElement('label');
+                control.className = 'builder-topic-count';
+                const caption = document.createElement('span');
+                caption.textContent = 'Questions';
+                const input = document.createElement('input');
+                input.type = 'number';
+                input.min = 1;
+                input.max = maxQuestions;
+                input.step = 1;
+                input.value = selected && Number.isFinite(selected.count) ? selected.count : selected ? '' : 1;
+                input.dataset.topicCount = key;
+                input.setAttribute('aria-label', 'Questions for ' + entry.category + ' / ' + entry.topic);
+                control.append(caption, input);
+                card.append(checkbox(entry.topic, key, Boolean(selected), 'builder-choice'), control);
+                showCount(card, selected);
+                grid.append(card);
             }
             group.append(title, grid);
             topics.append(group);
@@ -182,14 +226,31 @@ function initBuilder(root) {
 
     topics.addEventListener('change', event => {
         const { value, checked } = event.target;
+        if (event.target.type !== 'checkbox') return;
+        const card = event.target.closest('.builder-topic-card');
         if (checked) {
             const entry = inventory.find(topic => topicKey(topic) === value);
-            selectedTopics.set(value, entry);
+            selectedTopics.set(value, { ...entry, count: 1 });
+            card.querySelector('[data-topic-count]').value = 1;
         } else {
             selectedTopics.delete(value);
         }
+        showCount(card, checked);
         status.textContent = '';
         updateSummary();
+    });
+
+    topics.addEventListener('input', event => {
+        const selected = selectedTopics.get(event.target.dataset.topicCount);
+        if (!selected) return;
+        selected.count = event.target.valueAsNumber;
+        status.textContent = '';
+        updateSummary();
+    });
+
+    fields.allocation.addEventListener('change', () => {
+        status.textContent = '';
+        showTopics();
     });
 
     fields.mode.addEventListener('change', load);
@@ -204,11 +265,12 @@ function initBuilder(root) {
     form.addEventListener('submit', async event => {
         event.preventDefault();
         const chosen = chosenTopics();
-        if (loading || starting || !chosen.length || chosen.length > 100) return;
+        const { manual, invalid, total } = testSize(chosen);
+        if (loading || starting || !chosen.length || chosen.length > maxQuestions || invalid || total > maxQuestions) return;
         const config = {
-            topics: chosen,
+            topics: chosen.map(({ category, topic, count }) => ({ category, topic, ...(manual ? { count } : {}) })),
             mode: fields.mode.value,
-            count: Number(fields.count.value),
+            count: total,
             minutes: Number(fields.minutes.value),
             penalty: Number(fields.penalty.value),
             difficulty: fields.difficulty.value

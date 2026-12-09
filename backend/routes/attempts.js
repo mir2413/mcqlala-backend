@@ -3,7 +3,7 @@ const { createHash, randomBytes } = require('crypto');
 const { Attempt, MCQ } = require('../models');
 const { getDbStatus } = require('../config/database');
 const { auth } = require('../middleware/auth');
-const { testConfig, eligibleQuestions, inventoryPipeline, balancedQuestions, summarize, attemptView } = require('../utils/questionBank');
+const { testConfig, eligibleQuestions, inventoryPipeline, balancedQuestions, allocateQuestions, topicKey, summarize, attemptView } = require('../utils/questionBank');
 
 const router = express.Router();
 const guestRetention = 7 * 24 * 60 * 60 * 1000;
@@ -76,8 +76,8 @@ router.post('/', (req, res, next) => req.cookies.jwt ? auth(req, res, next) : ne
     const config = testConfig(req.body);
     if (!config) return res.status(400).json({ message: 'Choose valid topics, question count, duration, difficulty and marking rules.' });
 
-    const candidates = [];
-    const countsByTopic = new Map();
+    const byTopic = new Map();
+    const manual = config.topics[0].count !== undefined;
     // Randomize the deduplicated candidates before keeping at most one test's worth per topic.
     const cursor = MCQ.aggregate([
         ...inventoryPipeline(config),
@@ -85,20 +85,36 @@ router.post('/', (req, res, next) => req.cookies.jwt ? auth(req, res, next) : ne
         { $sort: { randomOrder: 1 } }
     ]).allowDiskUse(true).cursor();
     for await (const question of cursor) {
-        const key = JSON.stringify([question.category, question.topic]);
-        const count = countsByTopic.get(key) || 0;
-        if (count >= config.count) continue;
-        countsByTopic.set(key, count + 1);
-        candidates.push(question);
+        const key = topicKey(question);
+        if (!byTopic.has(key)) byTopic.set(key, []);
+        const pool = byTopic.get(key);
+        if (pool.length < config.count) pool.push(question);
     }
-    if (candidates.length < config.count) {
+    if (manual) {
+        const shortages = config.topics.flatMap(topic => {
+            const available = byTopic.get(topicKey(topic))?.length || 0;
+            return available < topic.count ? [{ ...topic, available }] : [];
+        });
+        if (shortages.length) {
+            const { category, topic, count, available } = shortages[0];
+            return res.status(422).json({
+                shortages,
+                message: `${category} / ${topic} has ${available} matching questions. You requested ${count}.${shortages.length > 1 ? ' Other topics also have too few matching questions.' : ''} Lower the counts or change the difficulty.`
+            });
+        }
+    }
+    const selected = manual ? allocateQuestions(byTopic, config.topics)
+        : balancedQuestions([...byTopic.values()].flat(), config.count);
+    if (selected.length < config.count) {
         return res.status(422).json({
-            available: candidates.length,
-            message: `Only ${candidates.length} unique questions match. Choose more topics, a different difficulty or a smaller test.`
+            available: selected.length,
+            message: manual
+                ? `Some topics share questions. Only ${selected.length} unique questions fit these counts. Lower a count, change a topic or change the difficulty.`
+                : `Only ${selected.length} unique questions match. Choose more topics, a different difficulty or a smaller test.`
         });
     }
 
-    const questions = balancedQuestions(candidates, config.count).map(question => ({
+    const questions = selected.map(question => ({
         questionId: question._id,
         version: question.__v || 0,
         category: question.category,

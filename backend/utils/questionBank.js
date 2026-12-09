@@ -4,23 +4,36 @@ const difficulties = ['easy', 'medium', 'hard', 'mixed'];
 const counts = [10, 25, 50, 100];
 const durations = [15, 30, 60, 90];
 const penalties = [0, 0.25, 0.5, 1];
+const maxQuestions = 100;
+const topicKey = ({ category, topic }) => JSON.stringify([category, topic]);
 
 function testConfig(body) {
     const { topics, count, minutes, difficulty, mode, penalty } = body || {};
-    if (!Array.isArray(topics) || topics.length < 1 || topics.length > 100 ||
-        !counts.includes(count) || !durations.includes(minutes) ||
+    if (!Array.isArray(topics) || topics.length < 1 || topics.length > maxQuestions ||
+        !durations.includes(minutes) ||
         !difficulties.includes(difficulty) || !['practice', 'exam'].includes(mode) ||
         !penalties.includes(penalty)) return null;
 
+    const manual = topics.some(item => item?.count !== undefined);
+    if (!manual && !counts.includes(count)) return null;
     const unique = new Map();
+    let total = 0;
     for (const item of topics) {
         const { category, topic } = item || {};
         if (![category, topic].every(value => typeof value === 'string' && value.length > 0 && value.length <= 200)) {
             return null;
         }
-        unique.set(JSON.stringify([category, topic]), { category, topic });
+        const key = topicKey({ category, topic });
+        if (manual) {
+            if (unique.has(key) || !Number.isInteger(item.count) || item.count < 1 || item.count > maxQuestions) return null;
+            total += item.count;
+            unique.set(key, { category, topic, count: item.count });
+        } else {
+            unique.set(key, { category, topic });
+        }
     }
-    return { topics: [...unique.values()], count, minutes, difficulty, mode, penalty };
+    if (manual && (total > maxQuestions || (count !== undefined && count !== total))) return null;
+    return { topics: [...unique.values()], count: manual ? total : count, minutes, difficulty, mode, penalty };
 }
 
 function eligibleQuestions(mode) {
@@ -37,15 +50,19 @@ function eligibleQuestions(mode) {
 
 function inventoryPipeline(config) {
     const filter = eligibleQuestions(config.mode);
-    if (config.topics) filter.$or = config.topics;
+    if (config.topics) filter.$or = config.topics.map(({ category, topic }) => ({ category, topic }));
     if (config.difficulty && config.difficulty !== 'mixed') {
         filter.difficulty = config.difficulty === 'medium' ? { $in: ['medium', null] } : config.difficulty;
     }
+    const text = { $toLower: { $trim: { input: '$question' } } };
+    const grouping = config.topics?.[0]?.count === undefined
+        ? text
+        : { category: '$category', topic: '$topic', text };
     return [
         { $match: filter },
         { $sort: { _id: 1 } },
         { $group: {
-            _id: { $toLower: { $trim: { input: '$question' } } },
+            _id: grouping,
             question: { $first: '$$ROOT' }
         } },
         { $replaceRoot: { newRoot: '$question' } }
@@ -55,7 +72,7 @@ function inventoryPipeline(config) {
 function balancedQuestions(questions, count) {
     const groups = new Map();
     for (const question of questions) {
-        const key = JSON.stringify([question.category, question.topic]);
+        const key = topicKey(question);
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(question);
     }
@@ -68,6 +85,37 @@ function balancedQuestions(questions, count) {
         }
     }
     return selected;
+}
+
+function allocateQuestions(questionsByTopic, topics) {
+    const slots = topics.flatMap(topic => Array(topic.count).fill(topicKey(topic)));
+    const assignments = new Map();
+
+    function fill(slot, visited) {
+        const pool = questionsByTopic.get(slots[slot]) || [];
+        for (const question of pool) {
+            const text = question.question.trim().toLowerCase();
+            if (!visited.has(text) && !assignments.has(text)) {
+                assignments.set(text, { slot, question });
+                return true;
+            }
+        }
+        // A prompt shared by several topics can move to another slot if its owner has an alternative.
+        for (const question of pool) {
+            const text = question.question.trim().toLowerCase();
+            if (visited.has(text)) continue;
+            visited.add(text);
+            const owner = assignments.get(text);
+            if (fill(owner.slot, visited)) {
+                assignments.set(text, { slot, question });
+                return true;
+            }
+        }
+        return false;
+    }
+
+    for (let slot = 0; slot < slots.length; slot++) fill(slot, new Set());
+    return balancedQuestions([...assignments.values()].map(({ question }) => question), slots.length);
 }
 
 function summarize(attempt) {
@@ -120,4 +168,4 @@ function attemptView(attempt) {
     };
 }
 
-module.exports = { publicQuestions, testConfig, eligibleQuestions, inventoryPipeline, balancedQuestions, summarize, attemptView };
+module.exports = { publicQuestions, testConfig, eligibleQuestions, inventoryPipeline, balancedQuestions, allocateQuestions, topicKey, summarize, attemptView };

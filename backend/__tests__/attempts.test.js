@@ -127,6 +127,51 @@ test('rejects malformed configuration and reports matching inventory', async () 
     expect(Attempt.create).not.toHaveBeenCalled();
 });
 
+test('per-topic counts build an exact four-question test with no repeated prompt', async () => {
+    const questionBank = fixtures(7);
+    questionBank[1].question = questionBank[0].question.toUpperCase();
+    const getRecord = connectStore(questionBank.slice(0, 7).filter((_, index) => index !== 3 && index !== 5));
+    const { client, token } = await guest();
+    const topics = [{ ...config.topics[0], count: 3 }, { ...config.topics[1], count: 1 }];
+    const response = await client.post('/api/attempts').set('X-CSRF-Token', token)
+        .send({ ...config, count: 4, topics }).expect(201);
+    expect(response.body.config).toMatchObject({ count: 4, topics });
+    expect(response.body.questions.filter(question => question.topic === topics[0].topic)).toHaveLength(3);
+    expect(response.body.questions.filter(question => question.topic === topics[1].topic)).toHaveLength(1);
+    expect(new Set(response.body.questions.map(question => question.question.toLowerCase())).size).toBe(4);
+    expect(getRecord().answers).toHaveLength(4);
+    const pipeline = MCQ.aggregate.mock.calls[0][0];
+    expect(pipeline[0].$match.$or).toEqual(config.topics);
+    expect(pipeline[2].$group._id).toMatchObject({ category: '$category', topic: '$topic' });
+});
+
+test('per-topic counts reject invalid allocations and give specific shortages', async () => {
+    connectStore(fixtures(4));
+    const { client, token } = await guest();
+    const topics = [{ ...config.topics[0], count: 3 }, { ...config.topics[1], count: 1 }];
+    const send = overrides => client.post('/api/attempts').set('X-CSRF-Token', token)
+        .send({ ...config, count: 4, topics, ...overrides });
+    await send({ count: 10 }).expect(400);
+    await send({ topics: [topics[0], config.topics[1]] }).expect(400);
+    await send({ topics: [topics[0], { ...topics[0], count: 1 }] }).expect(400);
+    await send({ topics: [{ ...topics[0], count: 100 }, topics[1]], count: 101 }).expect(400);
+    const response = await send({}).expect(422);
+    expect(response.body.shortages).toEqual([{ ...topics[0], available: 2 }]);
+    expect(Attempt.create).not.toHaveBeenCalled();
+});
+
+test('per-topic requests with overlapping inventory fail if unique questions cannot cover the counts', async () => {
+    const firstTwo = fixtures(2);
+    firstTwo[1].question = firstTwo[0].question;
+    connectStore(firstTwo);
+    const { client, token } = await guest();
+    const response = await client.post('/api/attempts').set('X-CSRF-Token', token)
+        .send({ ...config, count: 2, topics: config.topics.map(topic => ({ ...topic, count: 1 })) }).expect(422);
+    expect(response.body.available).toBe(1);
+    expect(response.body.message).toMatch(/share questions/);
+    expect(Attempt.create).not.toHaveBeenCalled();
+});
+
 test('expires a timed attempt and keeps protected records out of public question lookup', async () => {
     const getRecord = connectStore();
     const { client, token } = await guest();
