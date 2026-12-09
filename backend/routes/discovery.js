@@ -4,7 +4,7 @@ const { Subject, MCQ } = require('../models');
 const { getDbStatus } = require('../config/database');
 const { publicQuestions, eligibleQuestions } = require('../utils/questionBank');
 const examPages = require('../config/examPages');
-const { getGuide, slugBase } = require('../utils/subjectGuides');
+const { getGuide, getTopicGuide, slugBase } = require('../utils/subjectGuides');
 const renderSubjectContent = require('../views/subjectContent');
 
 const router = express.Router();
@@ -40,13 +40,17 @@ async function catalog({ includeIds = false } = {}) {
         href: `/subjects/${subject.slug}`,
         topics: withSlugs((subject.topics || []).map(topic => typeof topic === 'string' ? { name: topic } : topic)
             .filter(topic => typeof topic.name === 'string' && topic.name.trim()))
-            .map(topic => ({ name: topic.name, slug: topic.slug, href: `/mcqs/${subject.slug}/${topic.slug}` }))
+            .map(topic => ({
+                name: topic.name, slug: topic.slug, href: `/mcqs/${subject.slug}/${topic.slug}`,
+                ...(includeIds ? { id: topic._id } : {})
+            }))
     }));
 }
 
 async function subjectGuide(subject) {
-    const record = await Subject.findById(subject.id, 'guidePublished').lean();
-    return getGuide({ ...subject, guidePublished: record?.guidePublished });
+    const record = await Subject.findById(subject.id, 'guidePublished topicGuidesPublished').lean();
+    const guide = getGuide({ ...subject, guidePublished: record?.guidePublished });
+    return { guide, topicGuides: record?.topicGuidesPublished };
 }
 
 function handle(handler) {
@@ -316,10 +320,10 @@ router.get('/subjects/:subject', handle(async (req, res) => {
     const subjects = await catalog({ includeIds: true });
     const subject = subjects.find(item => item.slug === req.params.subject);
     if (!subject) return notFound(res);
-    const guideAndSamples = subjectGuide(subject).then(async guide => ({
-        guide, samples: await reviewedSamples(subject, guide)
+    const guideAndSamples = subjectGuide(subject).then(async ({ guide, topicGuides }) => ({
+        guide, topicGuides, samples: await reviewedSamples(subject, guide)
     }));
-    const [counts, indexable, { guide, samples }] = await Promise.all([
+    const [counts, indexable, { guide, topicGuides, samples }] = await Promise.all([
         MCQ.aggregate([
             { $match: { ...publicQuestions, category: subject.name } },
             { $group: { _id: '$topic', total: { $sum: 1 } } }
@@ -357,13 +361,13 @@ router.get('/subjects/:subject', handle(async (req, res) => {
             </div>
             <h1>${escapeHtml(guide?.h1 || `${subject.name} MCQs – Topic-Wise Practice Questions`)}</h1>
             <p class="subject-hero-description">${escapeHtml(intro)}</p>
-            ${guide ? `<p class="subject-hero-exams"><strong>Exam preparation</strong> ${escapeHtml(guide.exams.join(' · '))}</p>` : ''}
+            ${guide?.exams?.length ? `<p class="subject-hero-exams"><strong>Exam preparation</strong> ${escapeHtml(guide.exams.join(' · '))}</p>` : ''}
             ${questionCount ? '<div class="practice-actions"><a class="practice-primary" href="#practice-topics">Start Practicing</a></div>' : ''}
         </header>`,
         body: `<section class="practice-section" aria-labelledby="practice-topics">
             <h2 id="practice-topics">Practice ${escapeHtml(label)} MCQs by topic</h2>
             ${topicCards.length ? `<ul class="topic-grid">${topicCards.join('')}</ul>` : '<p>There are no topics for this subject yet.</p>'}
-        </section>` + renderSubjectContent({ subject, guide, subjects, samples, questionCount, escapeHtml, link })
+        </section>` + renderSubjectContent({ subject, guide, topicGuides, subjects, samples, questionCount, escapeHtml, link })
     });
 }));
 
@@ -449,22 +453,22 @@ router.get('/mcqs/:subject/:topic', handle(async (req, res) => {
     if (section > sectionCount) return res.status(404).type('text').send('Question section not found.');
     const offset = (section - 1) * questionsPerSection;
     const showGuide = section === 1 && !rawQuestionId;
-    const [questions, indexable, guide] = await Promise.all([
+    const [questions, indexable, content] = await Promise.all([
         MCQ.find(filter, 'question options correctAnswer explanation source').sort({ _id: 1 })
             .skip(offset).limit(questionsPerSection).lean(),
         showGuide ? indexableTopics({ category: subject.name, topic: topic.name }) : null,
         showGuide ? subjectGuide(subject) : null
     ]);
-    const summary = guide?.topics?.find(([name]) => name === topic.name)?.[1];
-    const paragraphs = guide?.topicDetails?.find(([name]) => name === topic.name)?.[1];
+    const { summary, paragraphs, seoDescription } = getTopicGuide(content?.guide, topic, content?.topicGuides) || {};
     const studyGuide = paragraphs?.length ? `<section class="practice-panel topic-study" aria-labelledby="topic-study">
         <h2 id="topic-study">About ${escapeHtml(topic.name)}</h2>
         ${[summary, ...paragraphs].filter(Boolean).map(text => `<p>${escapeHtml(text)}</p>`).join('')}
         <div class="practice-actions">${link('#topic-questions', 'Back to practice questions')}${link(subject.href, `More ${subject.name} topics`)}</div>
     </section>` : '';
     const practiceDescription = `Practice ${topic.name} questions from ${subject.name}.`;
-    const description = summary && summary.length > 160 ? summary.slice(0, 157).replace(/\s+\S*$/, '') + '…'
-        : summary || practiceDescription;
+    const description = seoDescription || (summary && summary.length > 160
+        ? summary.slice(0, 157).replace(/\s+\S*$/, '') + '…'
+        : summary || practiceDescription);
     const quiz = `/quiz.html?${new URLSearchParams({ topic: topic.name, category: subject.name })}`;
     const nextCount = Math.min(questionsPerSection, total - offset - questionsPerSection);
     const body = `<div data-topic-practice="${topic.href}" data-section="${section}" data-section-count="${sectionCount}" data-total="${total}" id="topic-questions">

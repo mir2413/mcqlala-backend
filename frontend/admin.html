@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="style.css?v=1774347106158">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous">
     
-    <link rel="stylesheet" href="admin_inline.css?v=1796821200000">
+    <link rel="stylesheet" href="admin_inline.css?v=1796821200001">
     <link rel="icon" type="image/svg+xml" href="favicon.svg?v=2">
 </head>
 <body>
@@ -256,14 +256,60 @@
             <section id="subjectGuideEditor" class="admin-edit-form" aria-labelledby="subjectGuideHeading" hidden>
                 <h4 id="subjectGuideHeading">Subject guide</h4>
                 <p id="subjectGuideStatus" role="status"></p>
-                <p id="subjectGuideHelp">Use the exact catalog topic names. Add longer topic guides under topicDetails as pairs of topic names and paragraph lists. Review the facts and sources, then enter the review date before publishing.</p>
-                <label for="subjectGuideJson">Guide content (JSON)</label>
-                <textarea id="subjectGuideJson" rows="16" spellcheck="false" aria-describedby="subjectGuideHelp"></textarea>
-                <div class="admin-guide-actions">
-                    <button type="button" class="btn-secondary" data-onclick="saveSubjectGuide" data-args="['draft']">Save draft</button>
-                    <button type="button" class="btn-primary" data-onclick="saveSubjectGuide" data-args="['published']">Publish reviewed guide</button>
-                    <button type="button" class="btn-secondary" data-onclick="closeSubjectGuide">Close</button>
-                </div>
+                <form id="guideFields" hidden>
+                    <div data-guide-subject>
+                        <label>Introduction at the top of the subject page
+                            <textarea name="intro" rows="4" maxlength="1200"></textarea>
+                        </label>
+                        <label>About this subject
+                            <textarea name="overview" rows="10" aria-describedby="guideWords"></textarea>
+                        </label>
+                        <details class="admin-guide-section">
+                            <summary>Subject headings and exam preparation</summary>
+                            <div class="admin-guide-grid">
+                                <label>Subject name in guide headings <input name="label" maxlength="200"></label>
+                                <label>Page heading <input name="h1" maxlength="240"></label>
+                                <label>Exams, one per line <textarea name="exams" rows="3"></textarea></label>
+                                <label>How the subject appears in exams <textarea name="examRelevance" rows="3" maxlength="3000"></textarea></label>
+                            </div>
+                        </details>
+                        <details class="admin-guide-section">
+                            <summary>Study notes, FAQs and sources</summary>
+                            <div class="admin-guide-grid">
+                                <label>Key concepts heading <input name="conceptsHeading" maxlength="200"></label>
+                                <label>Key concepts, one per line as term | explanation <textarea name="concepts" rows="4"></textarea></label>
+                                <label>Important facts, one per line <textarea name="facts" rows="4"></textarea></label>
+                                <label>Preparation steps, one per line <textarea name="preparation" rows="4"></textarea></label>
+                                <label>Benefits of practising <textarea name="benefits" rows="4" maxlength="3000"></textarea></label>
+                                <label>FAQs, one per line as question | answer <textarea name="faqs" rows="4"></textarea></label>
+                                <label>References, one per line as name | HTTPS link <textarea name="references" rows="4"></textarea></label>
+                                <label>Related subject slugs, one per line <textarea name="relatedSubjects" rows="4"></textarea></label>
+                            </div>
+                        </details>
+                    </div>
+                    <div data-guide-topic hidden>
+                        <label>Short topic summary
+                            <textarea name="summary" rows="4" maxlength="1200" aria-describedby="guideWords"></textarea>
+                        </label>
+                        <label>Detailed study guide
+                            <textarea name="paragraphs" rows="10" aria-describedby="guideWords"></textarea>
+                        </label>
+                    </div>
+                    <p id="guideWords"></p>
+                    <details class="admin-guide-section">
+                        <summary>Search appearance</summary>
+                        <div class="admin-guide-grid">
+                            <label data-guide-subject>Search title <input name="seoTitle" maxlength="100"></label>
+                            <label>Search description <textarea name="seoDescription" rows="3" maxlength="200"></textarea></label>
+                        </div>
+                    </details>
+                    <label class="admin-guide-date">Date reviewed <input type="date" name="lastReviewed"></label>
+                    <div class="admin-guide-actions">
+                        <button type="button" class="btn-secondary" data-onclick="saveSubjectGuide" data-args="['draft']">Save draft</button>
+                        <button type="button" class="btn-primary" data-onclick="saveSubjectGuide" data-args="['published']">Publish reviewed guide</button>
+                    </div>
+                </form>
+                <button type="button" class="btn-secondary" data-onclick="closeSubjectGuide">Close</button>
             </section>
             <div id="subjectsListContainer">
                 <p style="text-align: center; color: var(--text-muted);">Loading subjects...</p>
@@ -431,6 +477,6 @@
     <script src="papaparse.min.js?v=1774347106158"></script>
     <script src="app.js?v=1796745600000" defer></script>
     
-    <script src="admin_inline.js?v=1796821200001"></script>
+    <script src="admin_inline.js?v=1796821200002"></script>
 </body>
 </html>

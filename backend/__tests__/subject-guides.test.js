@@ -32,9 +32,12 @@ const catalog = guides.map((guide, index) => ({
     topics: guide.topics.map(([name]) => ({ name }))
 }));
 const future = { _id: '100000000000000000000000', name: 'Future Subject', description: 'New category', topics: [{ name: 'New Topic' }] };
+future.topics[0]._id = '200000000000000000000000';
 const ancient = catalog[0];
 let published;
 let draft;
+let topicGuideDrafts;
+let topicGuidesPublished;
 
 function query(value) {
     const chain = { lean: async () => value };
@@ -46,16 +49,24 @@ beforeEach(() => {
     jest.clearAllMocks();
     published = undefined;
     draft = undefined;
+    topicGuideDrafts = {};
+    topicGuidesPublished = {};
     Subject.find.mockImplementation(() => query([...catalog, future]));
     Subject.findById.mockImplementation(id => {
         const subject = [...catalog, future].find(item => item._id === id);
-        return query(subject && { ...subject, guidePublished: published, guideDraft: draft });
+        return query(subject && { ...subject, guidePublished: published, guideDraft: draft, topicGuideDrafts, topicGuidesPublished });
     });
     Subject.updateOne.mockImplementation(async (filter, changes) => {
         if (changes.$set.guideDraft) draft = changes.$set.guideDraft;
         if (changes.$set.guidePublished) {
             published = changes.$set.guidePublished;
             draft = undefined;
+        }
+        const topicId = future.topics[0]._id;
+        if (changes.$set[`topicGuideDrafts.${topicId}`]) topicGuideDrafts[topicId] = changes.$set[`topicGuideDrafts.${topicId}`];
+        if (changes.$set[`topicGuidesPublished.${topicId}`]) {
+            topicGuidesPublished[topicId] = changes.$set[`topicGuidesPublished.${topicId}`];
+            delete topicGuideDrafts[topicId];
         }
         return { matchedCount: 1 };
     });
@@ -234,4 +245,48 @@ test('unreviewed guide edits can be saved privately and cannot replace public co
     const publishedPage = await request(app).get('/subjects/ancient-history').expect(200);
     expect(publishedPage.text).toContain('Reviewed introduction');
     expect(draft).toBeUndefined();
+});
+
+test('new topics have private drafts and can publish a guide without publishing their subject guide', async () => {
+    const topicId = future.topics[0]._id;
+    const route = `/api/subjects/${future._id}/topics/${topicId}/guide`;
+    const topicPath = '/mcqs/future-subject/new-topic';
+    await request(app).get(route).expect(401);
+
+    const token = jwt.sign({ userId: ancient._id }, process.env.JWT_SECRET);
+    const csrf = await request(app).get('/csrf').expect(200);
+    const cookies = ['jwt=' + token, csrf.headers['set-cookie'][0].split(';')[0]];
+    const save = (status, content) => request(app).put(route).set('Cookie', cookies)
+        .set('X-CSRF-Token', csrf.text).send({ status, content });
+    const paragraph = 'A separate study guide paragraph. '.repeat(42).trim();
+    const content = { summary: 'A new topic summary.', paragraphs: [paragraph], lastReviewed: '2026-12-09', seoDescription: 'A unique search description.' };
+    await save('draft', content).expect(200);
+    const draftGuide = await request(app).get(route).set('Cookie', cookies).expect(200);
+    expect(draftGuide.body.draft.summary).toBe(content.summary);
+    expect((await request(app).get(topicPath).expect(200)).text).not.toContain(content.summary);
+    await save('published', { ...content, paragraphs: ['Too short.'] }).expect(400);
+    await save('published', content).expect(200);
+    const topicPage = await request(app).get(topicPath).expect(200);
+    expect(topicPage.text).toContain(content.summary);
+    expect(topicPage.text).toContain(paragraph);
+    expect(topicPage.text).toContain(`content="${content.seoDescription}"`);
+    expect(Subject.updateOne).toHaveBeenLastCalledWith(
+        { _id: future._id, 'topics._id': topicId },
+        expect.objectContaining({ $unset: { [`topicGuideDrafts.${topicId}`]: '' } })
+    );
+    expect((await request(app).get('/subjects/future-subject').expect(200)).text).toContain(content.summary);
+    await save('draft', { summary: 'A private revision.' }).expect(200);
+    expect((await request(app).get(topicPath).expect(200)).text).not.toContain('A private revision.');
+});
+
+test('a new subject can publish its introduction and overview before its topics are written', async () => {
+    const token = jwt.sign({ userId: ancient._id }, process.env.JWT_SECRET);
+    const csrf = await request(app).get('/csrf').expect(200);
+    const cookies = ['jwt=' + token, csrf.headers['set-cookie'][0].split(';')[0]];
+    const content = { intro: 'New subject introduction.', overview: guides[0].overview, lastReviewed: '2026-12-09' };
+    await request(app).put('/api/subjects/' + future._id + '/guide').set('Cookie', cookies)
+        .set('X-CSRF-Token', csrf.text).send({ status: 'published', content }).expect(200);
+    const page = await request(app).get('/subjects/future-subject').expect(200);
+    expect(page.text).toContain(content.intro);
+    expect(page.text).toContain('id="about-subject"');
 });

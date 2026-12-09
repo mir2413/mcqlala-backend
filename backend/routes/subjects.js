@@ -1,10 +1,11 @@
 const express = require('express');
+const { Types } = require('mongoose');
 const router = express.Router();
 const { Subject } = require('../models');
 const { adminAuth } = require('../middleware/auth');
 const { getDbStatus } = require('../config/database');
 const { unescapeEntity, normalizeTopicName } = require('../utils/helpers');
-const { getGuide, slugBase, validateGuide } = require('../utils/subjectGuides');
+const { getGuide, getTopicGuide, slugBase, topicGuideKey, validateGuide, validateTopicGuide } = require('../utils/subjectGuides');
 
 router.get('/', async (req, res) => {
     if (!getDbStatus()) {
@@ -61,6 +62,65 @@ router.put('/:id/guide', adminAuth, async (req, res, next) => {
         const result = await Subject.updateOne(filter, changes);
         if (!result.matchedCount) {
             return res.status(409).json({ message: 'The subject changed while saving. Reopen the guide and try again.' });
+        }
+        res.json({ status, content: guide });
+    } catch (error) {
+        next(error);
+    }
+});
+
+async function findTopicForGuide(subjectId, topicId) {
+    if (!/^[a-f\d]{24}$/i.test(subjectId)) return {};
+    const subject = await Subject.findById(subjectId, 'name topics guidePublished topicGuideDrafts topicGuidesPublished').lean();
+    if (!subject) return {};
+    const topics = subject.topics || [];
+    const match = topics.find(topic => topic?._id?.toString() === topicId)
+        ?? topics.find(topic => (typeof topic === 'string' ? topic : topic?.name) === topicId);
+    const topic = typeof match === 'string' ? { name: match } : match;
+    return { subject, topic };
+}
+
+router.get('/:id/topics/:topicId/guide', adminAuth, async (req, res, next) => {
+    if (!getDbStatus()) return res.status(503).json({ message: 'Database not connected' });
+    try {
+        const { subject, topic } = await findTopicForGuide(req.params.id, req.params.topicId);
+        if (!topic) return res.status(404).json({ message: 'Topic not found' });
+        const guide = getGuide({ ...subject, slug: slugBase(subject.name) });
+        res.set('Cache-Control', 'no-store').json({
+            name: topic.name,
+            subjectName: subject.name,
+            draft: subject.topicGuideDrafts?.[topicGuideKey(topic)],
+            published: getTopicGuide(guide, topic, subject.topicGuidesPublished)
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.put('/:id/topics/:topicId/guide', adminAuth, async (req, res, next) => {
+    if (!getDbStatus()) return res.status(503).json({ message: 'Database not connected' });
+    const { status, content } = req.body || {};
+    if (!['draft', 'published'].includes(status)) return res.status(400).json({ message: 'Choose draft or published.' });
+    try {
+        const { subject, topic } = await findTopicForGuide(req.params.id, req.params.topicId);
+        if (!topic) return res.status(404).json({ message: 'Topic not found' });
+        let guide;
+        try {
+            guide = validateTopicGuide(content, status);
+        } catch (error) {
+            return res.status(400).json({ message: error.message });
+        }
+        const key = topicGuideKey(topic);
+        const draftPath = `topicGuideDrafts.${key}`;
+        const changes = status === 'published'
+            ? { $set: { [`topicGuidesPublished.${key}`]: guide }, $unset: { [draftPath]: '' } }
+            : { $set: { [draftPath]: guide } };
+        const filter = topic._id
+            ? { _id: subject._id, 'topics._id': topic._id }
+            : { _id: subject._id, $expr: { $eq: ['$topics', { $literal: subject.topics }] } };
+        const result = await Subject.updateOne(filter, changes);
+        if (!result.matchedCount) {
+            return res.status(409).json({ message: 'The topic changed while saving. Reopen the guide and try again.' });
         }
         res.json({ status, content: guide });
     } catch (error) {
@@ -147,7 +207,7 @@ router.post('/:id/topics', adminAuth, async (req, res) => {
         if (!subject) {
             return res.status(404).json({ message: 'Subject not found' });
         }
-        subject.topics.push({ name: String(name).substring(0, 200) });
+        subject.topics.push({ _id: new Types.ObjectId(), name: String(name).substring(0, 200) });
         await subject.save();
         res.json(subject.topics[subject.topics.length - 1]);
     } catch (err) {

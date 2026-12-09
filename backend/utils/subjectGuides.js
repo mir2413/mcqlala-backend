@@ -1,3 +1,4 @@
+const { createHash } = require('node:crypto');
 const guides = require('../content/subject-guides.json');
 const topicDetails = require('../content/topic-details.json');
 
@@ -36,8 +37,26 @@ function getGuide(subject) {
     if (subject.guidePublished?.status !== 'published') return builtIn;
     return {
         ...subject.guidePublished,
+        topics: [...new Map([...(builtIn?.topics || []), ...(subject.guidePublished.topics || [])])],
         topicDetails: [...new Map([...(builtIn?.topicDetails || []), ...(subject.guidePublished.topicDetails || [])])]
     };
+}
+
+function topicGuideKey(topic) {
+    return topic.id?.toString() || topic._id?.toString() ||
+        'name_' + createHash('sha256').update(topic.name).digest('hex');
+}
+
+function getTopicGuide(guide, topic, published) {
+    const stored = published?.[topicGuideKey(topic)];
+    if (stored?.status === 'published') return stored;
+    const summary = guide?.topics?.find(([name]) => name === topic.name)?.[1];
+    const paragraphs = guide?.topicDetails?.find(([name]) => name === topic.name)?.[1];
+    return summary || paragraphs?.length ? { summary, paragraphs } : undefined;
+}
+
+function wordCount(parts) {
+    return (parts.join(' ').match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) || []).length;
 }
 
 function validText(value, limit) {
@@ -60,7 +79,7 @@ function validateGuide(input, status, topicNames) {
     const guide = { status };
     for (const [key, limit] of Object.entries(textLimits)) {
         const value = input[key];
-        if (status === 'draft' && (value === undefined || value === '')) continue;
+        if (value === undefined || value === '') continue;
         if (!validText(value, limit)) throw new Error(`Enter ${key} with up to ${limit} characters.`);
         guide[key] = value.trim();
     }
@@ -80,6 +99,12 @@ function validateGuide(input, status, topicNames) {
             throw new Error(`Enter ${key} as up to ${max} pairs of labels and descriptions or URLs.`);
         }
         guide[key] = input[key].map(([label, value]) => [label.trim(), value.trim()]);
+    }
+    if (guide.topics) {
+        const names = new Set(guide.topics.map(([name]) => name));
+        if (names.size !== guide.topics.length || [...names].some(name => !topicNames.includes(name))) {
+            throw new Error('Use each current topic name at most once in the topic summaries.');
+        }
     }
     if (input.topicDetails !== undefined) {
         if (!Array.isArray(input.topicDetails) || input.topicDetails.length > 200 || !input.topicDetails.every(entry =>
@@ -114,17 +139,30 @@ function validateGuide(input, status, topicNames) {
         guide.lastReviewed = input.lastReviewed;
     }
     if (status === 'published') {
-        const required = ['overview', 'exams', 'concepts', 'facts', 'preparation', 'secondaryKeywords', 'references'];
-        if (!guide.lastReviewed || required.some(key => !guide[key]?.length) || (guide.faqs?.length || 0) < 4) {
-            throw new Error('Add a review date, reference sources, overview, exams, concepts, facts, preparation, keywords and at least four FAQs before publishing.');
-        }
-        const described = new Set(guide.topics?.map(([name]) => name));
-        if (described.size !== (guide.topics?.length || 0) || topicNames.some(name => !described.has(name)) ||
-            [...described].some(name => !topicNames.includes(name))) {
-            throw new Error('Include one description for each current topic, using the exact topic name.');
+        if (!guide.intro || wordCount(guide.overview || []) < 200 || !guide.lastReviewed) {
+            throw new Error('Add an introduction, at least 200 words in the subject overview, and a review date before publishing.');
         }
     }
     return guide;
 }
 
-module.exports = { slugBase, getGuide, validateGuide };
+function validateTopicGuide(input, status) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Enter topic guide content.');
+    const { summary, paragraphs = [], seoDescription, lastReviewed } = input;
+    const guide = validateGuide({ seoDescription, lastReviewed }, 'draft', []);
+    if (summary !== undefined && summary !== '') {
+        if (!validText(summary, 1200)) throw new Error('Enter a topic summary of up to 1,200 characters.');
+        guide.summary = summary.trim();
+    }
+    if (!Array.isArray(paragraphs) || paragraphs.length > 12 || !paragraphs.every(value => validText(value, 3000))) {
+        throw new Error('Use up to 12 paragraphs of up to 3,000 characters each for the topic details.');
+    }
+    guide.paragraphs = paragraphs.map(text => text.trim());
+    if (status === 'published' && (!guide.summary || !guide.paragraphs.length ||
+        wordCount([guide.summary, ...guide.paragraphs]) < 200 || !guide.lastReviewed)) {
+        throw new Error('Add a short summary, at least 200 words across the summary and details, and a review date before publishing.');
+    }
+    return { ...guide, status };
+}
+
+module.exports = { slugBase, getGuide, getTopicGuide, topicGuideKey, validateGuide, validateTopicGuide };

@@ -1,27 +1,29 @@
-function renderSubjectContent({ subject, guide, subjects, samples, questionCount, escapeHtml, link }) {
+const { getTopicGuide } = require('../utils/subjectGuides');
+
+function renderSubjectContent({ subject, guide, topicGuides, subjects, samples, questionCount, escapeHtml, link }) {
     const topics = subject.topics;
     const label = guide?.label || subject.name;
     const paragraphs = items => items.map(item => `<p>${escapeHtml(item)}</p>`).join('');
     const list = (items, tag = 'ul') => `<${tag}>${items.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</${tag}>`;
     const sections = [];
     const add = (id, title, body) => sections.push({ id, title, body });
-    const descriptionByTopic = new Map(guide?.topics);
+    const descriptions = topics.map(topic => ({ ...topic, summary: getTopicGuide(guide, topic, topicGuides)?.summary }));
 
-    if (guide) {
-        add('about-subject', `About ${label}`, paragraphs(guide.overview));
-        add('exam-preparation', `${label} in competitive exams`, paragraphs([guide.examRelevance]));
-        if (topics.some(topic => descriptionByTopic.has(topic.name))) {
-            add('topics-explained', `${label} topics explained`, `<div class="subject-guide-grid">${topics
-                .map(topic => `<article class="subject-guide-card"><h3>${escapeHtml(topic.name)}</h3>
-                    ${descriptionByTopic.has(topic.name) ? paragraphs([descriptionByTopic.get(topic.name)]) : ''}
-                    ${link(topic.href, `Practice ${topic.name} MCQs`)}</article>`).join('')}</div>`);
-        }
-        add('key-concepts', guide.conceptsHeading,
-            `<dl>${guide.concepts.map(([term, definition]) => `<dt>${escapeHtml(term)}</dt><dd>${escapeHtml(definition)}</dd>`).join('')}</dl>`
-            + list(guide.facts));
-        add('study-strategy', `How to prepare for ${label}`, list(guide.preparation, 'ol'));
-        add('practice-benefits', `What ${label} MCQs help you practise`, paragraphs([guide.benefits]));
+    if (guide?.overview?.length) add('about-subject', `About ${label}`, paragraphs(guide.overview));
+    if (guide?.examRelevance) add('exam-preparation', `${label} in competitive exams`, paragraphs([guide.examRelevance]));
+    if (descriptions.some(topic => topic.summary)) {
+        add('topics-explained', `${label} topics explained`, `<div class="subject-guide-grid">${descriptions
+            .map(topic => `<article class="subject-guide-card"><h3>${escapeHtml(topic.name)}</h3>
+                ${topic.summary ? paragraphs([topic.summary]) : ''}
+                ${link(topic.href, `Practice ${topic.name} MCQs`)}</article>`).join('')}</div>`);
     }
+    if (guide?.concepts?.length || guide?.facts?.length) {
+        const terms = guide.concepts?.length
+            ? `<dl>${guide.concepts.map(([term, definition]) => `<dt>${escapeHtml(term)}</dt><dd>${escapeHtml(definition)}</dd>`).join('')}</dl>` : '';
+        add('key-concepts', guide.conceptsHeading || 'Key concepts and facts', terms + (guide.facts?.length ? list(guide.facts) : ''));
+    }
+    if (guide?.preparation?.length) add('study-strategy', `How to prepare for ${label}`, list(guide.preparation, 'ol'));
+    if (guide?.benefits) add('practice-benefits', `What ${label} MCQs help you practise`, paragraphs([guide.benefits]));
 
     if (samples.length) {
         add('sample-mcqs', `Sample ${label} MCQs`, `<div class="subject-guide-grid">${samples.map((sample, index) => {
@@ -58,7 +60,7 @@ function renderSubjectContent({ subject, guide, subjects, samples, questionCount
             .map(item => `<li>${link(item.href, `${item.name} MCQs`)}</li>`).join('')}</ul>`);
     }
 
-    if (guide?.references.length) {
+    if (guide?.references?.length) {
         add('study-references', 'Study references',
             `<ul>${guide.references.map(([name, url]) => `<li>${link(url, name)}</li>`).join('')}</ul>
             <p>Last reviewed <time datetime="${escapeHtml(guide.lastReviewed)}">${escapeHtml(new Intl.DateTimeFormat('en-IN', {

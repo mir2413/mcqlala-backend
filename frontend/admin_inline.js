@@ -23,7 +23,7 @@
         let subjectIdMap = {};
         let editingId = null;
         let editingSubjectId = null;
-        let editingGuideId = null;
+        let activeGuide = null;
         let guideRequest = 0;
         let currentUserPage = 1;
 
@@ -899,7 +899,7 @@
                             </div>
                             <div>
                                 <button data-onclick="editSubject" data-args="['${subject._id}']" class="edit-btn" style="padding: 5px 10px; font-size: 12px; margin-right: 5px;">Edit</button>
-                                <button data-onclick="openSubjectGuide" data-args="['${subject._id}']" class="edit-btn" style="padding: 5px 10px; font-size: 12px; margin-right: 5px;">Study guide</button>
+                                <button data-onclick="openSubjectGuide" data-args="['${subject._id}']" class="edit-btn" style="padding: 5px 10px; font-size: 12px; margin-right: 5px;">Subject guide</button>
                                 <button data-onclick="deleteSubject" data-args="['${subject._id}']" class="delete-btn" style="padding: 5px 10px; font-size: 12px;">Delete</button>
                             </div>
                         </div>
@@ -909,11 +909,13 @@
                                 <button data-onclick="addTopic" data-args="['${subject._id}']" class="btn-secondary" style="padding: 5px 10px; font-size: 12px;">Add Topic</button>
                             </div>
                             ${subject.topics && subject.topics.length > 0 ? subject.topics.map(topic => {
-                                const topicIdentifier = topic._id || encodeURIComponent(topic.name);
+                                const topicName = typeof topic === 'string' ? topic : topic.name;
+                                const topicIdentifier = topic._id || encodeURIComponent(topicName).replace(/'/g, '%27');
                                 return `
                                 <div class="topic-item" id="topic-item-${topicIdentifier}">
-                                    <span class="topic-name">${escapeHtml(topic.name)}</span>
+                                    <span class="topic-name">${escapeHtml(topicName)}</span>
                                     <div>
+                                        <button data-onclick="openTopicGuide" data-args="['${subject._id}', '${topicIdentifier}']" class="edit-btn">Topic guide</button>
                                         <button data-onclick="enableEditTopic" data-args="['${subject._id}', '${topicIdentifier}']" style="color: #4ecdc4; background: none; border: none; cursor: pointer; margin-right: 5px;"><i class="fa-solid fa-pen"></i></button>
                                         <button data-onclick="deleteTopic" data-args="['${subject._id}', '${topicIdentifier}']" style="color: #ff6b6b; background: none; border: none; cursor: pointer;"><i class="fa-solid fa-trash"></i></button>
                                     </div>
@@ -928,36 +930,80 @@
             }
         }
 
-        async function openSubjectGuide(id) {
+        const guideForm = document.getElementById('guideFields');
+        const guideTextFields = {
+            subject: ['label', 'h1', 'intro', 'examRelevance', 'conceptsHeading', 'benefits', 'seoTitle', 'seoDescription', 'lastReviewed'],
+            topic: ['summary', 'seoDescription', 'lastReviewed']
+        };
+        const guideLists = ['exams', 'facts', 'preparation', 'relatedSubjects'];
+        const guidePairs = { concepts: 'key concepts', faqs: 'FAQs', references: 'references' };
+        const lines = value => value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        const guideParagraphs = value => value.split(/\r?\n[ \t]*\r?\n/).map(paragraph => paragraph.trim()).filter(Boolean);
+
+        function guideButtons() {
+            return [...guideForm.querySelectorAll('[data-onclick="saveSubjectGuide"]')];
+        }
+
+        function updateGuideWords() {
+            if (!activeGuide) return;
+            const { elements } = guideForm;
+            const text = activeGuide.type === 'subject' ? elements.overview.value : elements.summary.value + ' ' + elements.paragraphs.value;
+            const count = (text.match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) || []).length;
+            document.getElementById('guideWords').textContent = `${count} words. At least 200 words required to publish. Use a blank line between paragraphs.`;
+        }
+
+        guideForm.addEventListener('input', updateGuideWords);
+        guideForm.addEventListener('submit', event => event.preventDefault());
+
+        function openSubjectGuide(id) {
+            return openGuide(`${API_BASE_URL}/subjects/${id}/guide`, 'subject');
+        }
+
+        function openTopicGuide(id, topicIdentifier) {
+            return openGuide(`${API_BASE_URL}/subjects/${id}/topics/${topicIdentifier}/guide`, 'topic');
+        }
+
+        async function openGuide(url, type) {
             const request = ++guideRequest;
-            editingGuideId = null;
+            activeGuide = null;
             const editor = document.getElementById('subjectGuideEditor');
             const status = document.getElementById('subjectGuideStatus');
-            const input = document.getElementById('subjectGuideJson');
+            const heading = document.getElementById('subjectGuideHeading');
             editor.hidden = false;
+            guideForm.hidden = true;
             editor.scrollIntoView();
-            document.getElementById('subjectGuideHeading').textContent = 'Subject guide';
+            heading.textContent = type === 'topic' ? 'Topic guide' : 'Subject guide';
             status.textContent = 'Loading guide…';
-            input.value = '';
             try {
-                const response = await fetch(`${API_BASE_URL}/subjects/${id}/guide`);
+                const response = await fetch(url);
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.message || 'Could not load the guide.');
                 if (request !== guideRequest) return;
-                const { name, topics, draft, published } = data;
-                const guide = draft || (published && { ...published, lastReviewed: '' }) || {
-                    label: name, h1: `${name} MCQs – Topic-Wise Practice Questions`,
-                    intro: '', overview: [], exams: [], examRelevance: '',
-                    topics: topics.map(topic => [topic, '']), topicDetails: [], conceptsHeading: '', concepts: [], facts: [],
-                    preparation: [], benefits: '', faqs: [], relatedSubjects: [], sampleQuestionIds: [],
-                    seoTitle: `${name} MCQs with Answers`, seoDescription: '', primaryKeyword: `${name} MCQs`,
-                    secondaryKeywords: [], references: [], lastReviewed: ''
-                };
-                editingGuideId = id;
-                document.getElementById('subjectGuideHeading').textContent = `${name} study guide`;
-                input.value = JSON.stringify(guide, null, 2);
+                const { name, subjectName, topics, draft, published } = data;
+                const guide = draft || published || {};
+                activeGuide = { type, url, source: guide, topics: new Set(topics || []) };
+                heading.textContent = type === 'topic' ? `${subjectName} / ${name} topic guide` : `${name} subject guide`;
+                const { elements } = guideForm;
+                guideForm.reset();
+                for (const field of guideTextFields[type]) elements[field].value = guide[field] || '';
+                elements.lastReviewed.value = draft?.lastReviewed || '';
+                if (type === 'subject') {
+                    elements.overview.value = (guide.overview || []).join('\n\n');
+                    for (const field of guideLists) elements[field].value = (guide[field] || []).join('\n');
+                    for (const field of Object.keys(guidePairs)) {
+                        elements[field].value = (guide[field] || []).map(pair => pair.join(' | ')).join('\n');
+                    }
+                } else {
+                    elements.paragraphs.value = (guide.paragraphs || []).join('\n\n');
+                }
+                guideForm.querySelectorAll('[data-guide-subject], [data-guide-topic]').forEach(group => {
+                    group.hidden = !group.hasAttribute('data-guide-' + type);
+                });
+                guideButtons().forEach(button => { button.disabled = false; });
+                guideForm.hidden = false;
                 status.textContent = draft ? 'Editing a saved draft.' : published ? 'Editing a copy of the published guide.' : 'Editing a new guide.';
-                input.focus({ preventScroll: true });
+                updateGuideWords();
+                elements[type === 'subject' ? 'intro' : 'summary'].focus({ preventScroll: true });
             } catch (error) {
                 if (request === guideRequest) status.textContent = error.message;
             }
@@ -965,21 +1011,44 @@
 
         function closeSubjectGuide() {
             guideRequest++;
-            editingGuideId = null;
+            activeGuide = null;
             document.getElementById('subjectGuideEditor').hidden = true;
         }
 
+        function guideContent({ type, source, topics }) {
+            const { elements } = guideForm;
+            const content = { ...source };
+            for (const field of guideTextFields[type]) content[field] = elements[field].value.trim();
+            if (type === 'topic') {
+                content.paragraphs = guideParagraphs(elements.paragraphs.value);
+                return content;
+            }
+            content.overview = guideParagraphs(elements.overview.value);
+            for (const field of guideLists) content[field] = lines(elements[field].value);
+            for (const [field, label] of Object.entries(guidePairs)) {
+                content[field] = lines(elements[field].value).map(value => {
+                    const pipe = value.indexOf('|');
+                    if (pipe === -1 || !value.slice(0, pipe).trim() || !value.slice(pipe + 1).trim()) {
+                        throw new Error(`Write each entry in ${label} with both fields separated by |.`);
+                    }
+                    return [value.slice(0, pipe).trim(), value.slice(pipe + 1).trim()];
+                });
+            }
+            if (content.topics) content.topics = content.topics.filter(([name, summary]) => topics.has(name) && summary.trim());
+            if (content.topicDetails) content.topicDetails = content.topicDetails.filter(([name]) => topics.has(name));
+            return content;
+        }
+
         async function saveSubjectGuide(publicationStatus) {
-            if (!editingGuideId) return;
+            if (!activeGuide) return;
             const request = guideRequest;
-            const input = document.getElementById('subjectGuideJson');
             const status = document.getElementById('subjectGuideStatus');
-            const buttons = [...document.querySelectorAll('#subjectGuideEditor [data-onclick="saveSubjectGuide"]')];
+            const buttons = guideButtons();
             buttons.forEach(button => { button.disabled = true; });
             status.textContent = 'Saving guide…';
             try {
-                const content = JSON.parse(input.value);
-                const response = await fetch(`${API_BASE_URL}/subjects/${editingGuideId}/guide`, {
+                const content = guideContent(activeGuide);
+                const response = await fetch(activeGuide.url, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ status: publicationStatus, content })
@@ -987,12 +1056,13 @@
                 const data = await response.json();
                 if (!response.ok) throw new Error(data.message || 'Could not save the guide.');
                 if (request === guideRequest) {
+                    activeGuide.source = data.content;
                     status.textContent = data.status === 'published' ? 'Guide published.' : 'Draft saved.';
                 }
             } catch (error) {
                 if (request === guideRequest) status.textContent = error.message;
             } finally {
-                buttons.forEach(button => { button.disabled = false; });
+                if (request === guideRequest) buttons.forEach(button => { button.disabled = false; });
             }
         }
 
@@ -1012,9 +1082,11 @@
                     body: JSON.stringify({ name, description })
                 });
                 if (response.ok) {
+                    const added = method === 'POST' ? await response.json() : null;
                     showSuccess(editingSubjectId ? 'Subject updated successfully' : 'Subject added successfully');
                     resetSubjectForm();
                     await refreshSubjects();
+                    if (added?._id) await openSubjectGuide(added._id);
                 } else {
                     const result = await response.json().catch(() => ({}));
                     showError(result.message || (editingSubjectId ? 'Failed to update subject' : 'Failed to add subject'));
@@ -1096,8 +1168,10 @@
                     body: JSON.stringify({ name })
                 });
                 if (!response.ok) throw new Error((await response.json()).message);
+                const added = await response.json();
                 showSuccess('Topic added');
                 await refreshSubjects();
+                if (added?._id) await openTopicGuide(subjectId, added._id);
             } catch (e) { showError(e.message); }
         }
 

@@ -15,7 +15,9 @@ const subjectSchema = new mongoose.Schema({
     description: { type: String, maxlength: 1000 },
     topics: [{ _id: mongoose.Schema.Types.ObjectId, name: { type: String, maxlength: 200 } }],
     guideDraft: { type: mongoose.Schema.Types.Mixed, select: false },
-    guidePublished: { type: mongoose.Schema.Types.Mixed, select: false }
+    guidePublished: { type: mongoose.Schema.Types.Mixed, select: false },
+    topicGuideDrafts: { type: mongoose.Schema.Types.Mixed, select: false },
+    topicGuidesPublished: { type: mongoose.Schema.Types.Mixed, select: false }
 });
 
 const mcqSchema = new mongoose.Schema({
