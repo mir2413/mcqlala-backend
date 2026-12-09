@@ -104,7 +104,7 @@ async function connectDB() {
 
         await fixLegacyEntityEncoding();
     } catch (err) {
-        console.error('❌ MongoDB connection error:', err.message);
+        console.error('[DATABASE] Connection or initialization failed.');
     }
 }
 

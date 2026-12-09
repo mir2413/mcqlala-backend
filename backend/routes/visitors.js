@@ -9,10 +9,9 @@ router.post('/track', async (req, res) => {
         return res.json({ success: false });
     }
     try {
-        const ip = req.ip || req.headers['x-forwarded-for'] || 'unknown';
-        const userAgent = req.headers['user-agent'] || 'unknown';
-        const page = req.body.page || '/';
-        await Visitor.create({ ip, userAgent, page });
+        const rawPage = typeof req.body?.page === 'string' ? req.body.page : '/';
+        const page = rawPage.startsWith('/') && !rawPage.startsWith('//') ? rawPage.split(/[?#]/, 1)[0].slice(0, 200) : '/';
+        await Visitor.create({ page });
         res.json({ success: true });
     } catch (err) {
         res.json({ success: false });
@@ -32,7 +31,7 @@ router.get('/stats', adminAuth, async (req, res) => {
         const today = await Visitor.countDocuments({ visitedAt: { $gte: todayStart } });
         const week = await Visitor.countDocuments({ visitedAt: { $gte: weekStart } });
         const month = await Visitor.countDocuments({ visitedAt: { $gte: monthStart } });
-        const recent = await Visitor.find().sort({ visitedAt: -1 }).limit(20).select('ip userAgent page visitedAt');
+        const recent = await Visitor.find().sort({ visitedAt: -1 }).limit(20).select('page visitedAt');
         res.json({ total, today, week, month, recent });
     } catch (err) {
         res.json({ total: 0, today: 0, week: 0, month: 0, recent: [] });

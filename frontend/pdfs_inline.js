@@ -15,16 +15,29 @@
                     return;
                 }
                 
-                container.innerHTML = pdfs.map(pdf => `
-                    <div class="pdf-card">
-                        <i class="fa-solid fa-file-pdf pdf-icon"></i>
-                        <div class="pdf-info">
-                            <h4>${pdf.name}</h4>
-                            <p>Uploaded: ${new Date(pdf.uploadedAt).toLocaleDateString()}</p>
-                            <a href="${pdf.url}" target="_blank" class="pdf-download"><i class="fa-solid fa-download"></i> Download</a>
-                        </div>
-                    </div>
-                `).join('');
+                container.replaceChildren(...pdfs.filter(pdf => typeof pdf._id === 'string' && /^[a-f\d]{24}$/i.test(pdf._id)).map(pdf => {
+                    const card = document.createElement('div');
+                    card.className = 'pdf-card';
+                    const fileIcon = document.createElement('i');
+                    fileIcon.className = 'fa-solid fa-file-pdf pdf-icon';
+                    const info = document.createElement('div');
+                    info.className = 'pdf-info';
+                    const name = document.createElement('h4');
+                    name.textContent = pdf.name || 'Study material';
+                    const date = document.createElement('p');
+                    date.textContent = `Uploaded: ${new Date(pdf.uploadedAt).toLocaleDateString()}`;
+                    const link = document.createElement('a');
+                    link.href = '/api/pdfs/file/' + pdf._id;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    link.className = 'pdf-download';
+                    const downloadIcon = document.createElement('i');
+                    downloadIcon.className = 'fa-solid fa-download';
+                    link.append(downloadIcon, ' Download');
+                    info.append(name, date, link);
+                    card.append(fileIcon, info);
+                    return card;
+                }));
             } catch (e) {
                 document.getElementById('pdfsGrid').innerHTML = '<p style="text-align: center; color: red; grid-column: 1/-1;">Failed to load PDFs</p>';
             }

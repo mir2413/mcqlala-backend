@@ -1,7 +1,7 @@
 const jwt = require('jsonwebtoken');
 const bcryptjs = require('bcryptjs');
 
-process.env.JWT_SECRET = 'test-secret-integration-12345678';
+process.env.JWT_SECRET = require('node:crypto').randomBytes(32).toString('hex');
 
 describe('Integration - API Flow Logic', () => {
     describe('User Registration Flow', () => {

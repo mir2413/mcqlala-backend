@@ -6,8 +6,9 @@ const userSchema = new mongoose.Schema({
     password: { type: String, required: true },
     isAdmin: { type: Boolean, default: false },
     createdAt: { type: Date, default: Date.now },
-    resetToken: String,
-    resetTokenExpiry: Number
+    resetToken: { type: String, select: false },
+    resetTokenExpiry: { type: Number, select: false },
+    sessionVersion: { type: Number, default: 0, select: false }
 });
 
 const subjectSchema = new mongoose.Schema({

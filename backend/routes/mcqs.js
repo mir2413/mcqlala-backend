@@ -85,7 +85,7 @@ router.get('/', async (req, res) => {
         const results = await MCQ.find(query, '-reviewedBy -editorialKey');
         res.json(results);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ message: 'Could not load questions.' });
     }
 });
 

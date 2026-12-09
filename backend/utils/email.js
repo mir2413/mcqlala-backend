@@ -14,6 +14,12 @@ if (EMAIL_USER && EMAIL_PASS) {
                 host: addresses[0],
                 port: 587,
                 secure: false,
+                requireTLS: true,
+                disableFileAccess: true,
+                disableUrlAccess: true,
+                connectionTimeout: 10000,
+                greetingTimeout: 10000,
+                socketTimeout: 20000,
                 auth: { user: EMAIL_USER, pass: EMAIL_PASS },
                 tls: { servername: 'smtp.gmail.com' }
             });
@@ -23,24 +29,24 @@ if (EMAIL_USER && EMAIL_PASS) {
                     console.log('✅ Email service configured (Nodemailer on IPv4 + Gmail SMTP)');
                 })
                 .catch((err) => {
-                    console.error('❌ Email service failed to connect:', err.message);
+                    console.error('[EMAIL] SMTP verification failed.');
                 });
         } else {
-            console.error('❌ Failed to resolve smtp.gmail.com to an IPv4 address', err);
+            console.error('[EMAIL] SMTP hostname lookup failed.');
         }
     });
 } else {
-    console.warn('⚠️ EMAIL_USER and EMAIL_PASS not set - reset emails will be logged to console only');
+    console.warn('[EMAIL] Password reset email is not configured.');
 }
 
 async function sendResetEmail(email, resetUrl) {
     if (!emailTransporter || !emailServiceReady) {
-        return { success: false, message: 'Reset link logged to console' };
+        return { success: false };
     }
     try {
         await emailTransporter.sendMail({
             from: `"mcqlala" <${EMAIL_USER}>`,
-            to: email,
+            to: { address: email, name: '' },
             subject: 'mcqlala - Reset Your Password',
             html: `
                 <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 20px;">
@@ -55,8 +61,8 @@ async function sendResetEmail(email, resetUrl) {
         });
         return { success: true };
     } catch (err) {
-        console.error('[EMAIL ERROR]', err.message);
-        return { success: false, message: err.message };
+        console.error('[EMAIL] Reset email delivery failed.');
+        return { success: false };
     }
 }
 

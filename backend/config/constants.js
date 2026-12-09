@@ -1,11 +1,12 @@
 const path = require('path');
 
 const allowedOrigins = [
-    'http://localhost:3000',
-    'http://localhost:3004',
     'https://mcqlala.in',
     'https://www.mcqlala.in'
 ];
+if (process.env.NODE_ENV !== 'production') {
+    allowedOrigins.push('http://localhost:3000', 'http://localhost:3004');
+}
 
 if (process.env.CORS_ORIGIN) {
     process.env.CORS_ORIGIN.split(',').forEach(origin => {
