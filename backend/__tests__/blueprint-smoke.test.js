@@ -205,7 +205,7 @@ const mongoUri = process.env.MCQLALA_TEST_MONGO_URI;
         expect(first.text).not.toContain('>Public fixture 15<');
         const second = await request(app).get(`${path}?section=2`).expect(200);
         expect(second.text).toContain('aria-current="page">Section 2');
-        expect(second.text).toContain('data-restart-practice>Reset topic progress</button>');
+        expect(second.text).toContain('data-restart-practice hidden>Reset progress</button>');
         expect(second.text).toContain('content="noindex, follow"');
         expect(second.text).toContain('>Public fixture 15<');
         expect(second.text).not.toContain('>Public fixture 0<');

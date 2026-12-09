@@ -6,7 +6,6 @@ const restartStatus = practice.querySelector('[data-restart-status]');
 const continueLink = practice.querySelector('[data-continue-practice]');
 const progressLabel = practice.querySelector('[data-practice-progress]');
 const progressMeter = practice.querySelector('[data-practice-meter]');
-const optionsMenu = practice.querySelector('[data-practice-menu]');
 const nextSectionLink = practice.querySelector('[data-next-section]');
 const section = Number(practice.dataset.section);
 const sectionCount = Number(practice.dataset.sectionCount);
@@ -96,7 +95,7 @@ function renderProgress() {
     progressMeter.hidden = false;
     progressLabel.hidden = false;
     progressLabel.textContent = href ? `${answeredTotal} of ${total} answered` : `Topic complete · ${answeredTotal} of ${total} answered`;
-    optionsMenu.hidden = false;
+    restart.hidden = false;
     restart.disabled = answeredTotal === 0;
     setPracticeLink(continueLink, href, answeredTotal ? 'Continue practice' : 'Start practice');
 
@@ -179,10 +178,10 @@ if (restart) {
         progress = { answers: {}, total, completed: [], lastSection: 1 };
         saveProgress();
         restoreResponses(true);
-        optionsMenu.open = false;
         renderProgress();
         restartStatus.textContent = 'Topic progress reset.';
         if (section !== 1) location.assign(sectionHref(1));
+        else continueLink.focus();
     });
 }
 

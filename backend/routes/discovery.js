@@ -483,10 +483,7 @@ router.get('/mcqs/:subject/:topic', handle(async (req, res) => {
                 </div>
                 <div class="mcq-practice-actions">
                     <a class="practice-primary" data-continue-practice hidden>Continue practice</a>
-                    <details class="mcq-practice-menu" data-practice-menu hidden>
-                        <summary class="practice-secondary">Options</summary>
-                        <button class="practice-secondary" type="button" data-restart-practice>Reset topic progress</button>
-                    </details>
+                    <button class="practice-secondary" type="button" data-restart-practice hidden>Reset progress</button>
                 </div>
             </div>
             <p class="mcq-restart-status" data-restart-status role="status"></p>
@@ -503,8 +500,8 @@ router.get('/mcqs/:subject/:topic', handle(async (req, res) => {
         crumbs: [{ name: subject.name, href: subject.href }, { name: topic.name, href: topic.href }],
         indexable: Boolean(indexable?.size),
         panelClass: 'topic-practice',
-        stylesheet: '/topic-practice.css?v=4',
-        script: '/topic-practice.js?v=3',
+        stylesheet: '/topic-practice.css?v=5',
+        script: '/topic-practice.js?v=4',
         body
     });
 }));

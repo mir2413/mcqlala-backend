@@ -166,7 +166,7 @@ test('topic practice displays progress controls and the exact size of the next s
     expect(first.text).toContain('data-section="1" data-section-count="2" data-total="12"');
     expect(first.text).toContain('data-practice-meter max="12"');
     expect(first.text).toContain('data-next-section>Next 2 questions</a>');
-    expect(first.text).toContain('data-practice-menu hidden');
+    expect(first.text).toContain('data-restart-practice hidden>Reset progress</button>');
     const last = await request(app).get(topic + '?section=2').expect(200);
     expect(last.text).toContain('data-section="2" data-section-count="2"');
     expect(last.text).not.toContain('data-next-section');
