@@ -3,6 +3,7 @@
     { "source": "/index.html", "destination": "/", "statusCode": 301 },
     { "source": "/subjects.html", "destination": "/subjects", "statusCode": 301 },
     { "source": "/custom-test.html", "destination": "/practice/custom-test", "statusCode": 301 },
+    { "source": "/user-guide.html", "destination": "/user-guide", "statusCode": 301 },
     { "source": "/profile.html", "destination": "/dashboard", "statusCode": 302 }
   ],
   "rewrites": [
@@ -14,6 +15,7 @@
     { "source": "/mcqs/:path*", "destination": "https://mcqlala-backend-1.onrender.com/mcqs/:path*" },
     { "source": "/sitemap-catalog.xml", "destination": "https://mcqlala-backend-1.onrender.com/sitemap-catalog.xml" },
     { "source": "/practice/custom-test", "destination": "/custom-test.html" },
+    { "source": "/user-guide", "destination": "/user-guide.html" },
     { "source": "/daily-quiz", "destination": "/daily-quiz.html" },
     { "source": "/practice/attempt", "destination": "/attempt.html" },
     { "source": "/dashboard", "destination": "/learning.html" },

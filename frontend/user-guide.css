@@ -1,0 +1,83 @@
+.guide-hero {
+    background: radial-gradient(ellipse at 100% 0%, #4f46e54d, transparent 72%), var(--practice-panel);
+}
+
+.guide-hero > p { max-width: 62ch; }
+
+.guide-start {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+    gap: 12px;
+    margin-top: 22px;
+}
+
+.guide-start a {
+    display: grid;
+    align-content: start;
+    gap: 5px;
+    min-height: 76px;
+    padding: 13px 15px;
+    border: 1px solid var(--practice-border);
+    border-radius: 10px;
+    background: var(--practice-panel);
+    text-decoration: none;
+}
+
+.guide-start a:hover {
+    border-color: var(--practice-indigo);
+    background: var(--practice-bg);
+}
+
+.guide-start span { color: var(--practice-muted); font-size: .9rem; }
+
+.guide-layout {
+    display: grid;
+    grid-template-columns: minmax(190px, 1fr) minmax(0, 3fr);
+    align-items: start;
+    gap: clamp(12px, 2.5vw, 28px);
+}
+
+.guide-contents {
+    position: sticky;
+    top: 16px;
+    padding: 18px;
+}
+
+.guide-contents h2 { font-size: 1.2rem; }
+.guide-contents ul { margin: 0; padding: 0; list-style: none; }
+.guide-contents li { margin: 0; }
+.guide-contents a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 6px;
+    font-size: .9rem;
+    text-decoration: none;
+}
+
+.guide-contents a:hover { text-decoration: underline; }
+.guide-chapter { scroll-margin-top: 16px; overflow-wrap: anywhere; }
+.guide-chapter > :is(p, ol, ul, dl) { max-width: 70ch; }
+.guide-chapter :is(ol, ul) { padding-inline-start: 1.45em; }
+.guide-chapter li { padding-inline-start: .2em; }
+.guide-chapter li::marker { font-weight: 700; }
+
+.user-guide .guide-example {
+    margin: 12px 0;
+    padding: 0 12px;
+    border: 1px solid var(--practice-border);
+    border-radius: 10px;
+    background: var(--practice-bg);
+}
+
+.guide-example summary { min-height: 44px; padding: 10px 0; }
+.guide-example p:last-child { margin-bottom: 12px; }
+.guide-storage { display: grid; gap: 10px; }
+.guide-storage div { padding: 12px 15px; border-inline-start: 3px solid var(--practice-indigo); background: var(--practice-bg); }
+.guide-storage dt { font-weight: 750; }
+.guide-storage dd { margin: 4px 0 0; color: var(--practice-text); }
+
+@media (max-width: 720px) {
+    .guide-layout { grid-template-columns: minmax(0, 1fr); }
+    .guide-contents { position: static; margin-bottom: 0; }
+}

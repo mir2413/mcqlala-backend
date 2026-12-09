@@ -70,6 +70,7 @@ app.use('/api/users/register', loginLimiter);
 app.get('/index.html', (req, res) => res.redirect(301, '/'));
 app.get('/subjects.html', (req, res) => res.redirect(301, '/subjects'));
 app.get('/custom-test.html', (req, res) => res.redirect(301, '/practice/custom-test'));
+app.get('/user-guide.html', (req, res) => res.redirect(301, '/user-guide'));
 app.get('/profile.html', (req, res) => res.redirect(302, '/dashboard'));
 app.use(['/attempt.html', '/learning.html'], (req, res, next) => {
     res.set({ 'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store' });
@@ -193,6 +194,7 @@ app.get('/api/mcqs-category/all', async (req, res) => {
 
 const publicPages = {
     '/practice/custom-test': 'custom-test.html',
+    '/user-guide': 'user-guide.html',
     '/daily-quiz': 'daily-quiz.html'
 };
 for (const [url, file] of Object.entries(publicPages)) {
