@@ -44,6 +44,11 @@ async function catalog({ includeIds = false } = {}) {
     }));
 }
 
+async function subjectGuide(subject) {
+    const record = await Subject.findById(subject.id, 'guidePublished').lean();
+    return getGuide({ ...subject, guidePublished: record?.guidePublished });
+}
+
 function handle(handler) {
     return (req, res, next) => {
         if (!getDbStatus()) {
@@ -311,10 +316,9 @@ router.get('/subjects/:subject', handle(async (req, res) => {
     const subjects = await catalog({ includeIds: true });
     const subject = subjects.find(item => item.slug === req.params.subject);
     if (!subject) return notFound(res);
-    const guideAndSamples = Subject.findById(subject.id, 'guidePublished').lean().then(async record => {
-        const guide = getGuide({ ...subject, guidePublished: record?.guidePublished });
-        return { guide, samples: await reviewedSamples(subject, guide) };
-    });
+    const guideAndSamples = subjectGuide(subject).then(async guide => ({
+        guide, samples: await reviewedSamples(subject, guide)
+    }));
     const [counts, indexable, { guide, samples }] = await Promise.all([
         MCQ.aggregate([
             { $match: { ...publicQuestions, category: subject.name } },
@@ -422,7 +426,7 @@ function renderQuestion(question, number, href) {
 }
 
 router.get('/mcqs/:subject/:topic', handle(async (req, res) => {
-    const subject = (await catalog()).find(item => item.slug === req.params.subject);
+    const subject = (await catalog({ includeIds: true })).find(item => item.slug === req.params.subject);
     const topic = subject?.topics.find(item => item.slug === req.params.topic);
     if (!topic) return notFound(res);
     const filter = { ...publicQuestions, category: subject.name, topic: topic.name };
@@ -443,11 +447,23 @@ router.get('/mcqs/:subject/:topic', handle(async (req, res) => {
     const sectionCount = Math.max(1, Math.ceil(total / questionsPerSection));
     if (section > sectionCount) return res.status(404).type('text').send('Question section not found.');
     const offset = (section - 1) * questionsPerSection;
-    const [questions, indexable] = await Promise.all([
+    const showGuide = section === 1 && !rawQuestionId;
+    const [questions, indexable, guide] = await Promise.all([
         MCQ.find(filter, 'question options correctAnswer explanation source').sort({ _id: 1 })
             .skip(offset).limit(questionsPerSection).lean(),
-        section === 1 && !rawQuestionId ? indexableTopics({ category: subject.name, topic: topic.name }) : null
+        showGuide ? indexableTopics({ category: subject.name, topic: topic.name }) : null,
+        showGuide ? subjectGuide(subject) : null
     ]);
+    const summary = guide?.topics?.find(([name]) => name === topic.name)?.[1];
+    const paragraphs = guide?.topicDetails?.find(([name]) => name === topic.name)?.[1];
+    const studyGuide = paragraphs?.length ? `<section class="practice-panel topic-study" aria-labelledby="topic-study">
+        <h2 id="topic-study">About ${escapeHtml(topic.name)}</h2>
+        ${[summary, ...paragraphs].filter(Boolean).map(text => `<p>${escapeHtml(text)}</p>`).join('')}
+        <div class="practice-actions">${link('#topic-questions', 'Back to practice questions')}${link(subject.href, `More ${subject.name} topics`)}</div>
+    </section>` : '';
+    const practiceDescription = `Practice ${topic.name} questions from ${subject.name}.`;
+    const description = summary && summary.length > 160 ? summary.slice(0, 157).replace(/\s+\S*$/, '') + '…'
+        : summary || practiceDescription;
     const quiz = `/quiz.html?${new URLSearchParams({ topic: topic.name, category: subject.name })}`;
     const body = `<div data-topic-practice="${topic.href}" id="topic-questions">
         <details class="mcq-saved" data-saved-questions hidden><summary>Saved questions</summary><ul></ul></details>
@@ -463,13 +479,15 @@ router.get('/mcqs/:subject/:topic', handle(async (req, res) => {
                 ${section > 1 ? link(`${sectionUrl(topic.href, section - 1)}#topic-questions`, 'Previous section') : ''}
                 ${section < sectionCount ? link(`${sectionUrl(topic.href, section + 1)}#topic-questions`, 'Next section') : ''}
             </nav>` : ''}` : '<p>There are no public questions in this topic yet.</p>'}
-    </div><div class="practice-actions">${questions.length ? link(quiz, 'Take topic quiz') : ''}${link('/practice/custom-test', 'Build a custom test')}</div>`;
+    </div><div class="practice-actions">${questions.length ? link(quiz, 'Take topic quiz') : ''}${link('/practice/custom-test', 'Build a custom test')}</div>${studyGuide}`;
     renderPage(res, {
-        title: `${topic.name} MCQs`, description: `Practice ${topic.name} questions from ${subject.name}.`, path: topic.href,
+        title: `${topic.name} MCQs`, description, path: topic.href,
+        intro: `<h1>${escapeHtml(topic.name)} MCQs</h1><p>${escapeHtml(practiceDescription)}
+            ${studyGuide ? link('#topic-study', 'Read the study guide') : ''}</p>`,
         crumbs: [{ name: subject.name, href: subject.href }, { name: topic.name, href: topic.href }],
         indexable: Boolean(indexable?.size),
         panelClass: 'topic-practice',
-        stylesheet: '/topic-practice.css?v=2',
+        stylesheet: '/topic-practice.css?v=3',
         script: '/topic-practice.js?v=2',
         body
     });

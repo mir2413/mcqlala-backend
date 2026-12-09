@@ -1,6 +1,7 @@
 const express = require('express');
 const request = require('supertest');
 const guides = require('../content/subject-guides.json');
+const topicDetails = require('../content/topic-details.json');
 const jwt = require('jsonwebtoken');
 
 process.env.JWT_SECRET = 'subject-guide-test-secret';
@@ -68,7 +69,13 @@ beforeEach(() => {
         return { allowDiskUse: async () => groups };
     });
     MCQ.find.mockImplementation(() => query([]));
+    MCQ.countDocuments.mockResolvedValue(0);
 });
+
+function countWords(markup) {
+    const prose = markup.replace(/<[^>]*>/g, ' ').replace(/&(?:#\d+|amp|lt|gt|quot);/g, ' ');
+    return (prose.match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) || []).length;
+}
 
 test('renders distinct metadata, educational content and canonical practice links for the catalog', async () => {
     const directory = await request(app).get('/api/discovery/catalog').expect(200);
@@ -86,6 +93,8 @@ test('renders distinct metadata, educational content and canonical practice link
         expect(page.text).toContain(20 * subject.topics.length + ' MCQs');
         expect(page.text).toContain('20 questions');
         expect(page.text.indexOf('id="practice-topics"')).toBeLessThan(page.text.indexOf('id="about-subject"'));
+        const about = page.text.match(/aria-labelledby="about-subject"><h2[^>]*>[^<]*<\/h2>(.*?)<\/section>/s)[1];
+        expect(countWords(about)).toBeGreaterThanOrEqual(200);
         expect(page.text.match(/<summary>/g)).toHaveLength(6);
         for (const topic of subject.topics) {
             expect(page.text).toContain('href="' + topic.href + '"');
@@ -108,6 +117,28 @@ test('renders distinct metadata, educational content and canonical practice link
     for (const subject of directory.body) expect(sitemap.text).toContain(subject.href + '</loc>');
     await request(app).get('/mcqs/ancient-history/stone-age').expect(200);
     await request(app).get('/subjects/invalid-slug').expect(404);
+});
+
+test('every published topic has at least 200 words of study content on its first practice page', async () => {
+    MCQ.countDocuments.mockResolvedValue(20);
+    const directory = await request(app).get('/api/discovery/catalog').expect(200);
+    const subjects = directory.body.filter(subject => subject.slug in topicDetails);
+    const topicTotal = subjects.reduce((total, subject) => total + subject.topics.length, 0);
+    expect(topicTotal).toBe(67);
+
+    for (const subject of subjects) {
+        expect(topicDetails[subject.slug].map(([name]) => name)).toEqual(subject.topics.map(topic => topic.name));
+        for (const topic of subject.topics) {
+            const page = await request(app).get(topic.href).expect(200);
+            const article = page.text.match(/aria-labelledby="topic-study">\s*<h2[^>]*>[^<]*<\/h2>(.*?)<div class="practice-actions">/s)[1];
+            expect(countWords(article)).toBeGreaterThanOrEqual(200);
+            expect(page.text).toContain('href="#topic-study"');
+            expect(page.text.indexOf('id="topic-questions"')).toBeLessThan(page.text.indexOf('id="topic-study"'));
+        }
+    }
+
+    const laterSection = await request(app).get('/mcqs/history/british-rule-in-india?section=2').expect(200);
+    expect(laterSection.text).not.toContain('id="topic-study"');
 });
 
 test('only presents reviewed public question samples and escapes their text', async () => {

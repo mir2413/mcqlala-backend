@@ -1,6 +1,9 @@
 const guides = require('../content/subject-guides.json');
+const topicDetails = require('../content/topic-details.json');
 
-const guidesBySlug = new Map(guides.map(guide => [guide.slug, guide]));
+const guidesBySlug = new Map(guides.map(guide => [
+    guide.slug, { ...guide, topicDetails: topicDetails[guide.slug] || [] }
+]));
 const textLimits = {
     label: 200,
     h1: 240,
@@ -29,8 +32,12 @@ function slugBase(name) {
 }
 
 function getGuide(subject) {
-    if (subject.guidePublished?.status === 'published') return subject.guidePublished;
-    return guidesBySlug.get(subject.slug);
+    const builtIn = guidesBySlug.get(subject.slug);
+    if (subject.guidePublished?.status !== 'published') return builtIn;
+    return {
+        ...subject.guidePublished,
+        topicDetails: [...new Map([...(builtIn?.topicDetails || []), ...(subject.guidePublished.topicDetails || [])])]
+    };
 }
 
 function validText(value, limit) {
@@ -73,6 +80,19 @@ function validateGuide(input, status, topicNames) {
             throw new Error(`Enter ${key} as up to ${max} pairs of labels and descriptions or URLs.`);
         }
         guide[key] = input[key].map(([label, value]) => [label.trim(), value.trim()]);
+    }
+    if (input.topicDetails !== undefined) {
+        if (!Array.isArray(input.topicDetails) || input.topicDetails.length > 200 || !input.topicDetails.every(entry =>
+            Array.isArray(entry) && entry.length === 2 && validText(entry[0], 300) &&
+            Array.isArray(entry[1]) && entry[1].length > 0 && entry[1].length <= 12 &&
+            entry[1].every(paragraph => validText(paragraph, 3000)))) {
+            throw new Error('Enter topicDetails as pairs of exact topic names and arrays of study paragraphs.');
+        }
+        guide.topicDetails = input.topicDetails.map(([name, paragraphs]) => [name.trim(), paragraphs.map(text => text.trim())]);
+        const names = new Set(guide.topicDetails.map(([name]) => name));
+        if (names.size !== guide.topicDetails.length || [...names].some(name => !topicNames.includes(name))) {
+            throw new Error('Use each current topic name at most once in topicDetails.');
+        }
     }
     if (guide.sampleQuestionIds?.some(id => !/^[a-f\d]{24}$/i.test(id))) {
         throw new Error('Enter valid question IDs for sampleQuestionIds.');

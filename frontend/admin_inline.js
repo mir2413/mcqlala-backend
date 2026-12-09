@@ -948,7 +948,7 @@
                 const guide = draft || (published && { ...published, lastReviewed: '' }) || {
                     label: name, h1: `${name} MCQs – Topic-Wise Practice Questions`,
                     intro: '', overview: [], exams: [], examRelevance: '',
-                    topics: topics.map(topic => [topic, '']), conceptsHeading: '', concepts: [], facts: [],
+                    topics: topics.map(topic => [topic, '']), topicDetails: [], conceptsHeading: '', concepts: [], facts: [],
                     preparation: [], benefits: '', faqs: [], relatedSubjects: [], sampleQuestionIds: [],
                     seoTitle: `${name} MCQs with Answers`, seoDescription: '', primaryKeyword: `${name} MCQs`,
                     secondaryKeywords: [], references: [], lastReviewed: ''
