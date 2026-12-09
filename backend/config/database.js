@@ -78,8 +78,20 @@ async function fixLegacyEntityEncoding() {
             console.log(`[MIGRATION] Fixed ${fixedMCQs} MCQ(s) with encoded entity characters`);
         }
     } catch (err) {
-        console.warn('[MIGRATION] Non-critical error during legacy data fix:', err.message);
+        console.warn('[MIGRATION] Legacy data fix could not finish.');
     }
+}
+
+function connectionFailure(err) {
+    if (err.name === 'MongoParseError') return 'Invalid MongoDB connection string format.';
+    if (err.code === 18 || /bad auth|authentication failed/i.test(err.message)) {
+        return 'MongoDB rejected the database username or password.';
+    }
+    if (err.code === 13) return 'MongoDB user lacks a required database permission.';
+    if (err.name === 'MongooseServerSelectionError' || err.name === 'MongoServerSelectionError') {
+        return 'MongoDB server could not be reached. Check the Atlas network access list and hostname.';
+    }
+    return 'Connection or initialization failed.';
 }
 
 async function connectDB() {
@@ -91,7 +103,6 @@ async function connectDB() {
     try {
         await mongoose.connect(MONGODB_URI);
         console.log('✅ MongoDB connected successfully!');
-        isDbConnected = true;
 
         const subjectCount = await Subject.countDocuments();
         if (subjectCount === 0) {
@@ -103,8 +114,9 @@ async function connectDB() {
         }
 
         await fixLegacyEntityEncoding();
+        isDbConnected = true;
     } catch (err) {
-        console.error('[DATABASE] Connection or initialization failed.');
+        console.error('[DATABASE]', connectionFailure(err));
     }
 }
 
