@@ -23,6 +23,8 @@
         let subjectIdMap = {};
         let editingId = null;
         let editingSubjectId = null;
+        let editingGuideId = null;
+        let guideRequest = 0;
         let currentUserPage = 1;
 
         window.addEventListener('DOMContentLoaded', async () => {
@@ -897,6 +899,7 @@
                             </div>
                             <div>
                                 <button data-onclick="editSubject" data-args="['${subject._id}']" class="edit-btn" style="padding: 5px 10px; font-size: 12px; margin-right: 5px;">Edit</button>
+                                <button data-onclick="openSubjectGuide" data-args="['${subject._id}']" class="edit-btn" style="padding: 5px 10px; font-size: 12px; margin-right: 5px;">Study guide</button>
                                 <button data-onclick="deleteSubject" data-args="['${subject._id}']" class="delete-btn" style="padding: 5px 10px; font-size: 12px;">Delete</button>
                             </div>
                         </div>
@@ -922,6 +925,74 @@
             } catch (error) {
                 console.error('Error loading subjects:', error);
                 container.innerHTML = `<p style="text-align: center; color: red;">Could not load subjects. Please try again.</p>`;
+            }
+        }
+
+        async function openSubjectGuide(id) {
+            const request = ++guideRequest;
+            editingGuideId = null;
+            const editor = document.getElementById('subjectGuideEditor');
+            const status = document.getElementById('subjectGuideStatus');
+            const input = document.getElementById('subjectGuideJson');
+            editor.hidden = false;
+            editor.scrollIntoView();
+            document.getElementById('subjectGuideHeading').textContent = 'Subject guide';
+            status.textContent = 'Loading guide…';
+            input.value = '';
+            try {
+                const response = await fetch(`${API_BASE_URL}/subjects/${id}/guide`);
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.message || 'Could not load the guide.');
+                if (request !== guideRequest) return;
+                const { name, topics, draft, published } = data;
+                const guide = draft || (published && { ...published, lastReviewed: '' }) || {
+                    label: name, h1: `${name} MCQs – Topic-Wise Practice Questions`,
+                    intro: '', overview: [], exams: [], examRelevance: '',
+                    topics: topics.map(topic => [topic, '']), conceptsHeading: '', concepts: [], facts: [],
+                    preparation: [], benefits: '', faqs: [], relatedSubjects: [], sampleQuestionIds: [],
+                    seoTitle: `${name} MCQs with Answers`, seoDescription: '', primaryKeyword: `${name} MCQs`,
+                    secondaryKeywords: [], references: [], lastReviewed: ''
+                };
+                editingGuideId = id;
+                document.getElementById('subjectGuideHeading').textContent = `${name} study guide`;
+                input.value = JSON.stringify(guide, null, 2);
+                status.textContent = draft ? 'Editing a saved draft.' : published ? 'Editing a copy of the published guide.' : 'Editing a new guide.';
+                input.focus({ preventScroll: true });
+            } catch (error) {
+                if (request === guideRequest) status.textContent = error.message;
+            }
+        }
+
+        function closeSubjectGuide() {
+            guideRequest++;
+            editingGuideId = null;
+            document.getElementById('subjectGuideEditor').hidden = true;
+        }
+
+        async function saveSubjectGuide(publicationStatus) {
+            if (!editingGuideId) return;
+            const request = guideRequest;
+            const input = document.getElementById('subjectGuideJson');
+            const status = document.getElementById('subjectGuideStatus');
+            const buttons = [...document.querySelectorAll('#subjectGuideEditor [data-onclick="saveSubjectGuide"]')];
+            buttons.forEach(button => { button.disabled = true; });
+            status.textContent = 'Saving guide…';
+            try {
+                const content = JSON.parse(input.value);
+                const response = await fetch(`${API_BASE_URL}/subjects/${editingGuideId}/guide`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status: publicationStatus, content })
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.message || 'Could not save the guide.');
+                if (request === guideRequest) {
+                    status.textContent = data.status === 'published' ? 'Guide published.' : 'Draft saved.';
+                }
+            } catch (error) {
+                if (request === guideRequest) status.textContent = error.message;
+            } finally {
+                buttons.forEach(button => { button.disabled = false; });
             }
         }
 

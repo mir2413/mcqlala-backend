@@ -1,14 +1,17 @@
 const express = require('express');
+const { createHash } = require('node:crypto');
 const { Subject, MCQ } = require('../models');
 const { getDbStatus } = require('../config/database');
 const { publicQuestions, eligibleQuestions } = require('../utils/questionBank');
 const examPages = require('../config/examPages');
+const { getGuide, slugBase } = require('../utils/subjectGuides');
+const renderSubjectContent = require('../views/subjectContent');
 
 const router = express.Router();
 const origin = 'https://www.mcqlala.in';
 const questionsPerSection = 10;
 const minimumIndexableQuestions = 5;
-const directoryStylesheet = '/subject-directory.css?v=1';
+const directoryStylesheet = '/subject-directory.css?v=2';
 const catalogScript = '/subject-catalog.js?v=2';
 
 function escapeHtml(value) {
@@ -18,8 +21,7 @@ function escapeHtml(value) {
 }
 
 function withSlugs(rows) {
-    const bases = rows.map(row => row.name.normalize('NFKD').toLowerCase()
-        .replace(/\p{Mark}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
+    const bases = rows.map(row => slugBase(row.name));
     const counts = new Map();
     for (const base of bases) counts.set(base, (counts.get(base) || 0) + 1);
     return rows.map((row, index) => ({
@@ -28,12 +30,13 @@ function withSlugs(rows) {
     }));
 }
 
-async function catalog() {
+async function catalog({ includeIds = false } = {}) {
     const subjects = await Subject.find({}, 'name description topics').sort({ name: 1, _id: 1 }).lean();
     return withSlugs(subjects).map(subject => ({
         name: subject.name,
         description: subject.description,
         slug: subject.slug,
+        ...(includeIds ? { id: subject._id } : {}),
         href: `/subjects/${subject.slug}`,
         topics: withSlugs((subject.topics || []).map(topic => typeof topic === 'string' ? { name: topic } : topic)
             .filter(topic => typeof topic.name === 'string' && topic.name.trim()))
@@ -55,23 +58,47 @@ function link(href, label) {
     return `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
 }
 
-function renderPage(res, { title, description, path, crumbs, body, intro, indexable, script, stylesheet, panelClass = 'practice-panel', subjectSection = true }) {
+function renderPage(res, { title, description, path, crumbs, body, intro, indexable, script, stylesheet, collection, panelClass = 'practice-panel', subjectSection = true }) {
     const home = { name: 'Home', href: '/' };
     const subjects = { name: 'Subjects', href: '/subjects' };
     const fullCrumbs = subjectSection ? [home, subjects, ...crumbs] : [home, ...crumbs];
-    const schema = JSON.stringify({
-        '@context': 'https://schema.org',
+    const url = origin + path;
+    const breadcrumb = {
+        '@id': url + '#breadcrumb',
         '@type': 'BreadcrumbList',
         itemListElement: fullCrumbs.map(({ name, href }, index) => ({
             '@type': 'ListItem', position: index + 1, name, item: origin + href
         }))
-    }).replace(/</g, '\\u003c');
+    };
+    const schema = JSON.stringify(collection ? {
+        '@context': 'https://schema.org',
+        '@graph': [breadcrumb, {
+            '@type': 'CollectionPage', '@id': url, url, name: title, description, inLanguage: 'en',
+            breadcrumb: { '@id': breadcrumb['@id'] },
+            ...(collection.length ? { mainEntity: {
+                '@type': 'ItemList', name: 'Practice topics', numberOfItems: collection.length,
+                itemListElement: collection.map((topic, index) => ({
+                    '@type': 'ListItem', position: index + 1, name: topic.name, url: origin + topic.href
+                }))
+            } } : {})
+        }]
+    } : { '@context': 'https://schema.org', ...breadcrumb }).replace(/</g, '\\u003c');
+    const pageTitle = `${escapeHtml(title)} | MCQLala`;
+    const pageDescription = escapeHtml(description);
     res.type('html').send(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)} | MCQLala</title>
-<meta name="description" content="${escapeHtml(description)}">
+<title>${pageTitle}</title>
+<meta name="description" content="${pageDescription}">
 <meta name="robots" content="${indexable ? 'index' : 'noindex'}, follow">
-<link rel="canonical" href="${origin + path}">
+<link rel="canonical" href="${escapeHtml(url)}">
+${collection ? `<meta property="og:type" content="website">
+<meta property="og:site_name" content="MCQLala">
+<meta property="og:title" content="${pageTitle}">
+<meta property="og:description" content="${pageDescription}">
+<meta property="og:url" content="${escapeHtml(url)}">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="${pageTitle}">
+<meta name="twitter:description" content="${pageDescription}">` : ''}
 <script src="/practice-theme.js?v=1"></script><link rel="stylesheet" href="/practice.css?v=4">
 ${stylesheet ? `<link rel="stylesheet" href="${stylesheet}">` : ''}
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -236,34 +263,102 @@ router.get('/sitemap-catalog.xml', handle(async (req, res) => {
         .map(path => `<url><loc>${origin + path}</loc></url>`).join('')}</urlset>`);
 }));
 
+async function reviewedSamples(subject, guide) {
+    if (!subject.topics.length) return [];
+    const selectedIds = guide?.sampleQuestionIds;
+    const reviews = new Map(guide?.sampleQuestionReviews);
+    const editorialReview = { editorialStatus: 'published', reviewedAt: { $type: 'date' } };
+    const candidates = await MCQ.find({
+        ...eligibleQuestions('practice'),
+        category: subject.name,
+        topic: { $in: subject.topics.map(topic => topic.name) },
+        ...(reviews.size ? { $or: [editorialReview, { _id: { $in: [...reviews.keys()] } }] } : editorialReview),
+        question: { $type: 'string', $regex: /\S/ },
+        ...(selectedIds?.length ? { _id: { $in: selectedIds } } : {})
+    }, 'question options correctAnswer explanation topic editorialStatus reviewedAt').sort({ _id: 1 }).limit(30).lean();
+    const questions = new Map();
+    for (const candidate of candidates) {
+        const { _id, question, options, correctAnswer, explanation, editorialStatus, reviewedAt } = candidate;
+        if (!Array.isArray(options) || !Number.isInteger(correctAnswer) || correctAnswer < 0 || correctAnswer >= options.length ||
+            !options.every(option => typeof option === 'string' && option.trim())) continue;
+        const editoriallyReviewed = editorialStatus === 'published' && reviewedAt instanceof Date;
+        const guideReview = reviews.get(String(_id));
+        if (!editoriallyReviewed) {
+            if (!guideReview) continue;
+            // Catalog reviews apply only to the original wording, options and answer.
+            const digest = createHash('sha256').update(JSON.stringify([question, options, correctAnswer])).digest('hex');
+            if (digest !== guideReview) continue;
+        }
+        const key = question.trim().toLowerCase();
+        if (!questions.has(key)) questions.set(key, { ...candidate, explanation: editoriallyReviewed ? explanation : undefined });
+    }
+    const samples = [...questions.values()];
+    if (selectedIds?.length) {
+        const order = new Map(selectedIds.map((id, index) => [id.toLowerCase(), index]));
+        return samples.sort((a, b) => order.get(String(a._id)) - order.get(String(b._id))).slice(0, 5);
+    }
+    const covered = new Set();
+    const firstByTopic = samples.filter(sample => {
+        if (covered.has(sample.topic)) return false;
+        covered.add(sample.topic);
+        return true;
+    });
+    return [...new Set([...firstByTopic, ...samples])].slice(0, 5);
+}
+
 router.get('/subjects/:subject', handle(async (req, res) => {
-    const subject = (await catalog()).find(item => item.slug === req.params.subject);
+    const subjects = await catalog({ includeIds: true });
+    const subject = subjects.find(item => item.slug === req.params.subject);
     if (!subject) return notFound(res);
-    const [counts, indexable] = await Promise.all([
+    const guideAndSamples = Subject.findById(subject.id, 'guidePublished').lean().then(async record => {
+        const guide = getGuide({ ...subject, guidePublished: record?.guidePublished });
+        return { guide, samples: await reviewedSamples(subject, guide) };
+    });
+    const [counts, indexable, { guide, samples }] = await Promise.all([
         MCQ.aggregate([
             { $match: { ...publicQuestions, category: subject.name } },
             { $group: { _id: '$topic', total: { $sum: 1 } } }
         ]),
-        indexableTopics({ category: subject.name })
+        indexableTopics({ category: subject.name }),
+        guideAndSamples
     ]);
     const questionsByTopic = new Map(counts.map(({ _id, total }) => [_id, total]));
-    const description = subject.description?.trim() || `Explore topic-level practice in ${subject.name}.`;
+    const topicNameSet = new Set(subject.topics.map(topic => topic.name));
+    const questionCount = [...topicNameSet].reduce((total, name) => total + (questionsByTopic.get(name) || 0), 0);
+    const topicNames = subject.topics.slice(0, 3).map(topic => topic.name).join(', ');
+    const subjectSummary = subject.description?.trim();
+    const label = guide?.label || subject.name;
+    const intro = guide?.intro || [
+        subjectSummary,
+        topicNames ? `Explore ${subject.name} practice questions on ${topicNames}.` : `Browse the ${subject.name} question catalog.`
+    ].filter(Boolean).join(' ');
+    const description = guide?.seoDescription || (topicNames
+        ? `Practice ${subject.name} MCQs by topic, including ${topicNames}.`
+        : `Browse the ${subject.name} subject page and available practice topics on MCQLala.`).slice(0, 165);
     const topicCards = subject.topics.map(topic => {
         const questions = questionsByTopic.get(topic.name) || 0;
         return renderTopicTile(topic.name, topic.href, questions ? countLabel(questions, 'question') : 'No questions yet');
     });
     renderPage(res, {
-        title: `${subject.name} MCQ Topics`, description,
+        title: guide?.seoTitle || `${subject.name} MCQs by Topic`, description,
         path: subject.href, crumbs: [{ name: subject.name, href: subject.href }],
+        collection: subject.topics,
         indexable: subject.topics.some(topic => indexable.has(JSON.stringify([subject.name, topic.name]))),
         stylesheet: directoryStylesheet, panelClass: 'subject-directory',
         intro: `<header class="subject-hero">
-            <p class="directory-count">${countLabel(subject.topics.length, 'topic')}</p>
-            <h1>${escapeHtml(subject.name)}</h1>
-            <p class="subject-hero-description">${escapeHtml(description)}</p>
+            <div class="subject-hero-counts">
+                <span class="directory-count">${countLabel(subject.topics.length, 'topic')}</span>
+                <span class="directory-count">${questionCount.toLocaleString('en-IN')} MCQ${questionCount === 1 ? '' : 's'}</span>
+            </div>
+            <h1>${escapeHtml(guide?.h1 || `${subject.name} MCQs – Topic-Wise Practice Questions`)}</h1>
+            <p class="subject-hero-description">${escapeHtml(intro)}</p>
+            ${guide ? `<p class="subject-hero-exams"><strong>Exam preparation</strong> ${escapeHtml(guide.exams.join(' · '))}</p>` : ''}
+            ${questionCount ? '<div class="practice-actions"><a class="practice-primary" href="#practice-topics">Start Practicing</a></div>' : ''}
         </header>`,
-        body: topicCards.length ? `<h2>Practice topics</h2><ul class="topic-grid">${topicCards.join('')}</ul>`
-            : '<p>There are no topics for this subject yet.</p>'
+        body: `<section class="practice-section" aria-labelledby="practice-topics">
+            <h2 id="practice-topics">Practice ${escapeHtml(label)} MCQs by topic</h2>
+            ${topicCards.length ? `<ul class="topic-grid">${topicCards.join('')}</ul>` : '<p>There are no topics for this subject yet.</p>'}
+        </section>` + renderSubjectContent({ subject, guide, subjects, samples, questionCount, escapeHtml, link })
     });
 }));
 

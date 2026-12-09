@@ -4,6 +4,7 @@ const { Subject } = require('../models');
 const { adminAuth } = require('../middleware/auth');
 const { getDbStatus } = require('../config/database');
 const { unescapeEntity, normalizeTopicName } = require('../utils/helpers');
+const { getGuide, slugBase, validateGuide } = require('../utils/subjectGuides');
 
 router.get('/', async (req, res) => {
     if (!getDbStatus()) {
@@ -14,6 +15,56 @@ router.get('/', async (req, res) => {
         res.json(subjects);
     } catch (err) {
         res.status(500).json({ error: err.message });
+    }
+});
+
+router.get('/:id/guide', adminAuth, async (req, res, next) => {
+    if (!getDbStatus()) return res.status(503).json({ message: 'Database not connected' });
+    if (!/^[a-f\d]{24}$/i.test(req.params.id)) return res.status(404).json({ message: 'Subject not found' });
+    try {
+        const subject = await Subject.findById(req.params.id, 'name topics guideDraft guidePublished').lean();
+        if (!subject) return res.status(404).json({ message: 'Subject not found' });
+        const published = getGuide({ ...subject, slug: slugBase(subject.name) });
+        res.set('Cache-Control', 'no-store').json({
+            name: subject.name,
+            topics: (subject.topics || []).map(topic => typeof topic === 'string' ? topic : topic?.name)
+                .filter(name => typeof name === 'string' && name.trim()),
+            draft: subject.guideDraft, published
+        });
+    } catch (error) {
+        next(error);
+    }
+});
+
+router.put('/:id/guide', adminAuth, async (req, res, next) => {
+    if (!getDbStatus()) return res.status(503).json({ message: 'Database not connected' });
+    if (!/^[a-f\d]{24}$/i.test(req.params.id)) return res.status(404).json({ message: 'Subject not found' });
+    const { status, content } = req.body || {};
+    if (!['draft', 'published'].includes(status)) return res.status(400).json({ message: 'Choose draft or published.' });
+
+    try {
+        const subject = await Subject.findById(req.params.id, 'topics').lean();
+        if (!subject) return res.status(404).json({ message: 'Subject not found' });
+        let guide;
+        try {
+            const topicNames = (subject.topics || []).map(topic => typeof topic === 'string' ? topic : topic?.name)
+                .filter(name => typeof name === 'string' && name.trim());
+            guide = validateGuide(content, status, topicNames);
+        } catch (error) {
+            return res.status(400).json({ message: error.message });
+        }
+        const changes = status === 'published'
+            ? { $set: { guidePublished: guide }, $unset: { guideDraft: '' } }
+            : { $set: { guideDraft: guide } };
+        const filter = { _id: subject._id };
+        if (status === 'published') filter.topics = subject.topics === undefined ? { $exists: false } : subject.topics;
+        const result = await Subject.updateOne(filter, changes);
+        if (!result.matchedCount) {
+            return res.status(409).json({ message: 'The subject changed while saving. Reopen the guide and try again.' });
+        }
+        res.json({ status, content: guide });
+    } catch (error) {
+        next(error);
     }
 });
 

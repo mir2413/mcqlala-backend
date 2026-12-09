@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="style.css?v=1774347106158">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous">
     
-    <link rel="stylesheet" href="admin_inline.css?v=1796745600000">
+    <link rel="stylesheet" href="admin_inline.css?v=1796821200000">
     <link rel="icon" type="image/svg+xml" href="favicon.svg?v=2">
 </head>
 <body>
@@ -253,6 +253,18 @@
                 </div>
             </div>
             <hr style="margin: 20px 0; border: 0; border-top: 1px solid var(--border);">
+            <section id="subjectGuideEditor" class="admin-edit-form" aria-labelledby="subjectGuideHeading" hidden>
+                <h4 id="subjectGuideHeading">Subject guide</h4>
+                <p id="subjectGuideStatus" role="status"></p>
+                <p id="subjectGuideHelp">Use the exact catalog topic names. Review the facts and sources, then enter the review date before publishing.</p>
+                <label for="subjectGuideJson">Guide content (JSON)</label>
+                <textarea id="subjectGuideJson" rows="16" spellcheck="false" aria-describedby="subjectGuideHelp"></textarea>
+                <div class="admin-guide-actions">
+                    <button type="button" class="btn-secondary" data-onclick="saveSubjectGuide" data-args="['draft']">Save draft</button>
+                    <button type="button" class="btn-primary" data-onclick="saveSubjectGuide" data-args="['published']">Publish reviewed guide</button>
+                    <button type="button" class="btn-secondary" data-onclick="closeSubjectGuide">Close</button>
+                </div>
+            </section>
             <div id="subjectsListContainer">
                 <p style="text-align: center; color: var(--text-muted);">Loading subjects...</p>
             </div>
@@ -419,6 +431,6 @@
     <script src="papaparse.min.js?v=1774347106158"></script>
     <script src="app.js?v=1796745600000" defer></script>
     
-    <script src="admin_inline.js?v=1796745600000"></script>
+    <script src="admin_inline.js?v=1796821200000"></script>
 </body>
 </html>
