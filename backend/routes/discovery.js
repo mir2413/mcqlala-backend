@@ -278,9 +278,10 @@ async function reviewedSamples(subject, guide) {
     }, 'question options correctAnswer explanation topic editorialStatus reviewedAt').sort({ _id: 1 }).limit(30).lean();
     const questions = new Map();
     for (const candidate of candidates) {
-        const { _id, question, options, correctAnswer, explanation, editorialStatus, reviewedAt } = candidate;
-        if (!Array.isArray(options) || !Number.isInteger(correctAnswer) || correctAnswer < 0 || correctAnswer >= options.length ||
-            !options.every(option => typeof option === 'string' && option.trim())) continue;
+        const { _id, question, options: storedOptions, correctAnswer, explanation, editorialStatus, reviewedAt } = candidate;
+        if (!Array.isArray(storedOptions) || !Number.isInteger(correctAnswer) || correctAnswer < 0 || correctAnswer >= storedOptions.length ||
+            !storedOptions.every(option => typeof option === 'string' ? option.trim() : Number.isFinite(option))) continue;
+        const options = storedOptions.map(String);
         const editoriallyReviewed = editorialStatus === 'published' && reviewedAt instanceof Date;
         const guideReview = reviews.get(String(_id));
         if (!editoriallyReviewed) {
@@ -290,7 +291,7 @@ async function reviewedSamples(subject, guide) {
             if (digest !== guideReview) continue;
         }
         const key = question.trim().toLowerCase();
-        if (!questions.has(key)) questions.set(key, { ...candidate, explanation: editoriallyReviewed ? explanation : undefined });
+        if (!questions.has(key)) questions.set(key, { ...candidate, options, explanation: editoriallyReviewed ? explanation : undefined });
     }
     const samples = [...questions.values()];
     if (selectedIds?.length) {

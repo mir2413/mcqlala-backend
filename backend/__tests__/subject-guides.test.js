@@ -153,6 +153,17 @@ test('new subjects retain practice and metadata while a full guide awaits review
     expect(page.text).not.toContain('id="sample-mcqs"');
 });
 
+test('sample fingerprints match legacy numeric options rendered as text', async () => {
+    const { sampleQuestionIds: [_id] } = guides.find(guide => guide.slug === 'aptitude');
+    MCQ.find.mockImplementation(() => query([{
+        _id, topic: 'Average',
+        question: 'The average of 5 numbers is 28. If one number is excluded, average becomes 26. Excluded number is?',
+        options: [40, 36, 38, 34], correctAnswer: 1
+    }]));
+    const page = await request(app).get('/subjects/aptitude').expect(200);
+    expect(page.text).toContain('Answer B</strong> 36');
+});
+
 test('unreviewed guide edits can be saved privately and cannot replace public content until published', async () => {
     const route = '/api/subjects/' + ancient._id + '/guide';
     await request(app).get(route).expect(401);
