@@ -102,14 +102,13 @@ function render(focusHeading = false) {
     const options = document.createElement('fieldset');
     options.setAttribute('aria-labelledby', heading.id);
     options.className = 'question-options';
-    const locked = attempt.config.mode === 'practice' && answer.choice >= 0;
     question.options.forEach((text, choice) => {
         const label = element('label', '');
         const input = document.createElement('input');
         input.type = 'radio';
         input.name = 'answer';
         input.checked = shown.choice === choice;
-        input.disabled = disabled || locked;
+        input.disabled = disabled;
         input.addEventListener('change', () => save(choice, answer.review));
         label.append(input, document.createTextNode(text));
         options.append(label);
@@ -121,7 +120,7 @@ function render(focusHeading = false) {
     mark.disabled = disabled;
     mark.addEventListener('click', () => save(answer.choice, !answer.review));
     controls.append(mark);
-    if (!locked && shown.choice >= 0) {
+    if (shown.choice >= 0) {
         const clear = element('button', 'Clear answer');
         clear.className = 'practice-secondary';
         clear.disabled = disabled;
@@ -129,12 +128,6 @@ function render(focusHeading = false) {
         controls.append(clear);
     }
     questionPanel.replaceChildren(questionNumber, heading, options, controls);
-    if (locked) {
-        const feedback = element('p', `${answer.choice === question.correctAnswer ? 'Correct.' : 'Incorrect.'} Answer: ${question.options[question.correctAnswer]}`);
-        feedback.setAttribute('role', 'status');
-        questionPanel.append(feedback);
-        if (question.explanation) questionPanel.append(element('p', question.explanation));
-    }
     prev.disabled = index === 0;
     next.disabled = index === attempt.questions.length - 1;
     submit.disabled = disabled;

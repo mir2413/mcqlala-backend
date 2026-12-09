@@ -195,13 +195,12 @@ router.put('/:id/answer', handle(async (req, res) => {
         ...req.attemptFilter,
         submittedAt: null,
         expiresAt: { $gt: new Date() },
-        [`${field}.revision`]: revision,
-        ...(attempt.config.mode === 'practice' ? { [`${field}.choice`]: { $in: [-1, choice] } } : {})
+        [`${field}.revision`]: revision
     }, { $set: { [field]: { choice, review, revision: revision + 1 } } }, { new: true }).lean();
     if (updated) return sendAttempt(res, updated);
     const latest = await readAttempt(req);
     if (!latest || latest.submittedAt) return sendAttempt(res, latest);
-    return res.status(409).json({ message: 'This answer changed in another tab or is already locked.', attempt: attemptView(latest) });
+    return res.status(409).json({ message: 'This answer changed in another tab. Check the saved response and try again.', attempt: attemptView(latest) });
 }));
 
 module.exports = router;

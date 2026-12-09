@@ -159,10 +159,9 @@ function attemptView(attempt) {
         expiresAt: attempt.expiresAt,
         submittedAt: attempt.submittedAt,
         answers: attempt.answers,
-        questions: attempt.questions.map((question, index) => {
+        questions: attempt.questions.map(question => {
             const { question: text, category, topic, options, correctAnswer, explanation } = question;
-            const canReview = submitted || (attempt.config.mode === 'practice' && attempt.answers[index].choice >= 0);
-            return { question: text, category, topic, options, ...(canReview ? { correctAnswer, explanation } : {}) };
+            return { question: text, category, topic, options, ...(submitted ? { correctAnswer, explanation } : {}) };
         }),
         ...(submitted ? { result: summarize(attempt) } : {})
     };

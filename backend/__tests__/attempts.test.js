@@ -59,8 +59,7 @@ function connectStore(questions = fixtures(10)) {
                 const [field, value] = Object.entries(update.$set)[0];
                 const index = Number(field.split('.')[1]);
                 if (record.expiresAt <= filter.expiresAt.$gt ||
-                    record.answers[index].revision !== filter[`${field}.revision`] ||
-                    (filter[`${field}.choice`] && !filter[`${field}.choice`].$in.includes(record.answers[index].choice))) return null;
+                    record.answers[index].revision !== filter[`${field}.revision`]) return null;
                 record.answers[index] = value;
             }
             return structuredClone(record);
@@ -106,16 +105,27 @@ test('exam attempts hide keys, resume saved answers and submit exactly once', as
     expect(retry.body.result).toEqual(first.body.result);
 });
 
-test('practice reveals feedback after saving, then locks that answer', async () => {
+test('custom practice saves editable answers and reveals feedback only after submission', async () => {
     connectStore();
     const { client, token } = await guest();
     await client.post('/api/attempts').set('X-CSRF-Token', token).send({ ...config, mode: 'practice' }).expect(201);
-    const response = await client.put(`${url}/answer`).set('X-CSRF-Token', token)
-        .send({ index: 0, choice: 0, review: false, revision: 0 }).expect(200);
-    expect(response.body.questions[0].explanation).toBe('Fixture explanation.');
-    expect(response.body.questions[1]).not.toHaveProperty('correctAnswer');
-    await client.put(`${url}/answer`).set('X-CSRF-Token', token)
-        .send({ index: 0, choice: 1, review: false, revision: 1 }).expect(409);
+    const answer = (choice, revision) => client.put(`${url}/answer`).set('X-CSRF-Token', token)
+        .send({ index: 0, choice, review: false, revision }).expect(200);
+    const saved = await answer(1, 0);
+    expect(saved.body.answers[0].choice).toBe(1);
+    const cleared = await answer(-1, 1);
+    expect(cleared.body.answers[0].choice).toBe(-1);
+    const changed = await answer(0, 2);
+    const resumed = await client.get(url).expect(200);
+    expect(resumed.body.answers[0]).toEqual({ choice: 0, review: false, revision: 3 });
+    for (const response of [saved, cleared, changed, resumed]) {
+        expect(response.body).not.toHaveProperty('result');
+        expect(response.body.questions[0]).not.toHaveProperty('correctAnswer');
+        expect(response.body.questions[0]).not.toHaveProperty('explanation');
+    }
+    const submitted = await client.post(`${url}/submit`).set('X-CSRF-Token', token).expect(200);
+    expect(submitted.body.result).toMatchObject({ correct: 1, incorrect: 0, unattempted: 9 });
+    expect(submitted.body.questions[0]).toMatchObject({ correctAnswer: 0, explanation: 'Fixture explanation.' });
 });
 
 test('rejects malformed configuration and reports matching inventory', async () => {
