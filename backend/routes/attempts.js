@@ -165,7 +165,9 @@ async function readAttempt(req, submit = false) {
         ...req.attemptFilter,
         submittedAt: null,
         ...(submit ? {} : { expiresAt: { $lte: now } })
-    }, [{ $set: { submittedAt: { $min: [now, '$expiresAt'] } } }], { new: true }).lean();
+    }, [{ $set: { submittedAt: { $min: [now, '$expiresAt'] } } }], {
+        updatePipeline: true, returnDocument: 'after'
+    }).lean();
     return submitted || Attempt.findOne(req.attemptFilter).lean();
 }
 
@@ -196,7 +198,7 @@ router.put('/:id/answer', handle(async (req, res) => {
         submittedAt: null,
         expiresAt: { $gt: new Date() },
         [`${field}.revision`]: revision
-    }, { $set: { [field]: { choice, review, revision: revision + 1 } } }, { new: true }).lean();
+    }, { $set: { [field]: { choice, review, revision: revision + 1 } } }, { returnDocument: 'after' }).lean();
     if (updated) return sendAttempt(res, updated);
     const latest = await readAttempt(req);
     if (!latest || latest.submittedAt) return sendAttempt(res, latest);

@@ -56,7 +56,7 @@ router.put('/:id/read', adminAuth, async (req, res) => {
             res.status(404).json({ message: 'Message not found' });
         }
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ message: 'Could not update the message.' });
     }
 });
 
@@ -68,7 +68,7 @@ router.delete('/:id', adminAuth, async (req, res) => {
         await Message.findByIdAndDelete(req.params.id);
         res.json({ message: 'Deleted' });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ message: 'Could not delete the message.' });
     }
 });
 

@@ -1,7 +1,7 @@
 const request = require('supertest');
 const express = require('express');
 
-process.env.JWT_SECRET = 'test-secret-for-subjects-12345678';
+process.env.JWT_SECRET = require('node:crypto').randomBytes(32).toString('hex');
 process.env.NODE_ENV = 'test';
 
 const mockSubjects = {};

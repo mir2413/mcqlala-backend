@@ -10,6 +10,20 @@ const { sendResetEmail, isEmailReady } = require('../utils/email');
 const crypto = require('crypto');
 
 const JWT_SECRET = process.env.JWT_SECRET;
+const emailPattern = /^[^\s@<>()\[\]:;,"\\]+@[^\s@<>()\[\]:;,"\\]+\.[^\s@<>()\[\]:;,"\\]+$/;
+const resetResponse = 'If an account matches, a password reset link will be sent. Check your inbox and spam folder.';
+const validEmail = value => typeof value === 'string' && value.length <= 254 && emailPattern.test(value);
+const validPassword = value => typeof value === 'string' && value.length >= 8 && Buffer.byteLength(value) <= 72;
+const hashResetToken = token => crypto.createHash('sha256').update(token).digest('hex');
+const dummyPasswordHash = bcryptjs.hashSync('Password comparison placeholder', 12);
+
+function changePassword(password) {
+    return {
+        $set: { password },
+        $inc: { sessionVersion: 1 },
+        $unset: { resetToken: '', resetTokenExpiry: '' }
+    };
+}
 
 router.get('/users/me', auth, (req, res) => {
     res.json({
@@ -56,17 +70,15 @@ router.post('/users/login', loginLimiter, async (req, res) => {
     }
 
     try {
-        const user = await User.findOne({ $or: [{ email }, { username: email }] });
-        if (!user) {
+        const user = await User.findOne({ $or: [{ email }, { username: email }] }, 'username email password isAdmin +sessionVersion');
+        const isMatch = await bcryptjs.compare(password, user?.password || dummyPasswordHash);
+        if (!user || !isMatch) {
             return res.status(401).json({ message: 'Invalid credentials.' });
         }
 
-        const isMatch = await bcryptjs.compare(password, user.password);
-        if (!isMatch) {
-            return res.status(401).json({ message: 'Invalid credentials.' });
-        }
-
-        const token = jwt.sign({ userId: user._id, isAdmin: user.isAdmin }, JWT_SECRET, { expiresIn: '1d' });
+        const token = jwt.sign({ userId: String(user._id), sessionVersion: user.sessionVersion ?? 0 }, JWT_SECRET, {
+            algorithm: 'HS256', expiresIn: '1d'
+        });
         const isProduction = process.env.NODE_ENV === 'production';
         res.cookie('jwt', token, {
             httpOnly: true,
@@ -97,12 +109,11 @@ router.post('/users/register', loginLimiter, async (req, res) => {
     if (username.length < 3 || username.length > 50) {
         return res.status(400).json({ message: 'Username must be 3-50 characters.' });
     }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (email.length > 254 || !emailRegex.test(email)) {
+    if (!validEmail(email)) {
         return res.status(400).json({ message: 'Invalid email format.' });
     }
-    if (password.length < 8 || password.length > 128) {
-        return res.status(400).json({ message: 'Password must be 8-128 characters.' });
+    if (!validPassword(password)) {
+        return res.status(400).json({ message: 'Use at least 8 characters and at most 72 bytes for the password.' });
     }
     if (!getDbStatus()) {
         return res.status(503).json({ message: 'Database not connected' });
@@ -126,16 +137,16 @@ router.get('/users', adminAuth, async (req, res) => {
         return res.json({ users: [], currentPage: 1, totalPages: 0 });
     }
     try {
-        const page = parseInt(req.query.page) || 1;
-        const limit = parseInt(req.query.limit) || 10;
-        const search = req.query.search || '';
+        const page = Math.min(10000, Math.max(1, parseInt(req.query.page, 10) || 1));
+        const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
+        const search = typeof req.query.search === 'string' ? req.query.search.slice(0, 254) : '';
         let query = {};
         if (search) {
             const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
             query = { $or: [{ username: { $regex: escapedSearch, $options: 'i' } }, { email: { $regex: escapedSearch, $options: 'i' } }] };
         }
         const totalUsers = await User.countDocuments(query);
-        const users = await User.find(query).skip((page - 1) * limit).limit(limit).select('-password');
+        const users = await User.find(query).skip((page - 1) * limit).limit(limit).select('username email isAdmin createdAt');
         res.json({ users, currentPage: page, totalPages: Math.ceil(totalUsers / limit) });
     } catch (err) {
         res.json({ users: [], currentPage: 1, totalPages: 0 });
@@ -146,15 +157,19 @@ router.post('/users/promote', adminAuth, async (req, res) => {
     if (!getDbStatus()) {
         return res.status(503).json({ message: 'Database not connected' });
     }
+    if (!validEmail(req.body?.email)) return res.status(400).json({ message: 'Enter a valid email address.' });
     try {
-        const user = await User.findOneAndUpdate({ email: req.body.email }, { isAdmin: true }, { new: true });
+        // An existing user session must not acquire elevated permissions.
+        const user = await User.findOneAndUpdate({ email: req.body.email, isAdmin: { $ne: true } }, {
+            $set: { isAdmin: true }, $inc: { sessionVersion: 1 }
+        }, { returnDocument: 'after' }) || await User.exists({ email: req.body.email, isAdmin: true });
         if (user) {
             res.json({ message: 'User promoted' });
         } else {
             res.status(404).json({ message: 'User not found' });
         }
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ message: 'Could not update user permissions.' });
     }
 });
 
@@ -162,16 +177,16 @@ router.post('/users/change-password', adminAuth, async (req, res) => {
     if (!getDbStatus()) {
         return res.status(503).json({ message: 'Database not connected' });
     }
-    const { userId, newPassword } = req.body;
-    if (!userId || !newPassword) {
-        return res.status(400).json({ message: 'Missing required fields.' });
+    const { userId, newPassword } = req.body || {};
+    if (typeof userId !== 'string' || !/^[a-f\d]{24}$/i.test(userId)) {
+        return res.status(400).json({ message: 'Choose a valid user.' });
     }
-    if (typeof newPassword !== 'string' || newPassword.length < 8) {
-        return res.status(400).json({ message: 'Password must be at least 8 characters.' });
+    if (!validPassword(newPassword)) {
+        return res.status(400).json({ message: 'Use at least 8 characters and at most 72 bytes for the password.' });
     }
     try {
         const hashedPassword = await bcryptjs.hash(newPassword, 12);
-        const user = await User.findByIdAndUpdate(userId, { password: hashedPassword });
+        const user = await User.findByIdAndUpdate(userId, changePassword(hashedPassword));
         if (!user) {
             return res.status(404).json({ message: 'User not found.' });
         }
@@ -185,40 +200,23 @@ router.post('/users/forgot-password', loginLimiter, async (req, res) => {
     if (!getDbStatus()) {
         return res.status(503).json({ message: 'Database not connected' });
     }
-    const { email } = req.body;
-    if (!email || typeof email !== 'string') {
-        return res.status(400).json({ message: 'Valid email required' });
-    }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
-        return res.status(400).json({ message: 'Valid email required' });
-    }
+    const { email } = req.body || {};
+    if (!validEmail(email)) return res.status(400).json({ message: 'Valid email required' });
 
     try {
-        const user = await User.findOne({ email });
-        if (!user) {
-            return res.json({ message: 'If email exists, reset link sent (check spam folder)' });
-        }
-
-        const token = crypto.randomBytes(24).toString('hex');
-        const expiry = Date.now() + 60 * 60 * 1000;
-        user.resetToken = token;
-        user.resetTokenExpiry = expiry;
-        await user.save();
-
-        const frontendUrl = process.env.FRONTEND_URL || 'https://mcqlala.in';
-        const resetUrl = `${frontendUrl}/reset-password.html?token=${token}`;
-
         if (isEmailReady()) {
-            const result = await sendResetEmail(email, resetUrl);
-            if (result.success) {
-                res.json({ message: 'Reset link sent to your email! Check inbox/spam.' });
-            } else {
-                res.json({ message: 'Reset link generated! Check server console.' });
+            const token = crypto.randomBytes(24).toString('hex');
+            const resetUrl = new URL('/reset-password.html', process.env.FRONTEND_URL || 'https://www.mcqlala.in');
+            if (process.env.NODE_ENV === 'production' && resetUrl.protocol !== 'https:') {
+                throw new Error('Password reset needs a secure frontend origin.');
             }
-        } else {
-            res.json({ message: 'Reset link generated! Check server console.' });
+            resetUrl.searchParams.set('token', token);
+            const user = await User.findOneAndUpdate({ email }, {
+                $set: { resetToken: hashResetToken(token), resetTokenExpiry: Date.now() + 60 * 60 * 1000 }
+            });
+            if (user) await sendResetEmail(email, resetUrl.href);
         }
+        res.json({ message: resetResponse });
     } catch (err) {
         res.status(500).json({ message: 'Error processing request' });
     }
@@ -228,22 +226,20 @@ router.post('/users/reset-password', loginLimiter, async (req, res) => {
     if (!getDbStatus()) {
         return res.status(503).json({ message: 'Database not connected' });
     }
-    const { token, password } = req.body;
-    if (!token || !password || password.length < 8) {
+    const { token, password } = req.body || {};
+    if (typeof token !== 'string' || !/^[a-f\d]{48}$/.test(token) || !validPassword(password)) {
         return res.status(400).json({ message: 'Invalid token or password' });
     }
 
     try {
-        const user = await User.findOne({ resetToken: token, resetTokenExpiry: { $gt: Date.now() } });
-        if (!user) {
+        // Previously issued links remain valid through their original expiry.
+        const match = { resetToken: { $in: [hashResetToken(token), token] } };
+        if (!await User.exists({ ...match, resetTokenExpiry: { $gt: Date.now() } })) {
             return res.status(400).json({ message: 'Invalid or expired token' });
         }
-
         const hashedPassword = await bcryptjs.hash(password, 12);
-        user.password = hashedPassword;
-        user.resetToken = undefined;
-        user.resetTokenExpiry = undefined;
-        await user.save();
+        const user = await User.findOneAndUpdate({ ...match, resetTokenExpiry: { $gt: Date.now() } }, changePassword(hashedPassword));
+        if (!user) return res.status(400).json({ message: 'Invalid or expired token' });
         res.json({ message: 'Password reset successful! You can now login.' });
     } catch (err) {
         res.status(500).json({ message: 'Operation failed.' });

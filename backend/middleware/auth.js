@@ -6,50 +6,43 @@ const { getDbStatus } = require('../config/database');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
-async function auth(req, res, next) {
-    const token = req.cookies.jwt;
-    if (!token) {
-        return res.status(401).json({ message: 'Unauthorized: Missing token.' });
-    }
-    try {
-        const decoded = jwt.verify(token, JWT_SECRET);
-        if (!getDbStatus()) {
-            return res.status(503).json({ message: 'Database not connected' });
+const objectId = /^[a-f\d]{24}$/i;
+
+function authorize(requireAdmin) {
+    return async (req, res, next) => {
+        const token = req.cookies?.jwt;
+        if (!token) return res.status(401).json({ message: 'Unauthorized: Missing token.' });
+        let decoded;
+        try {
+            decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+        } catch {
+            return res.status(requireAdmin ? 403 : 401).json({ message: 'Unauthorized: Invalid token.' });
         }
-        const user = await User.findById(decoded.userId);
-        if (!user) {
-            return res.status(401).json({ message: 'Unauthorized: User not found.' });
+        const version = decoded?.sessionVersion ?? 0;
+        if (typeof decoded?.userId !== 'string' || !objectId.test(decoded.userId) ||
+            !Number.isSafeInteger(version) || version < 0) {
+            return res.status(requireAdmin ? 403 : 401).json({ message: 'Unauthorized: Invalid token.' });
         }
-        req.user = user;
-        next();
-    } catch (err) {
-        return res.status(401).json({ message: 'Unauthorized: Invalid token.' });
-    }
+        if (!getDbStatus()) return res.status(503).json({ message: 'Database not connected' });
+        try {
+            const user = await User.findById(decoded.userId, 'username email isAdmin +sessionVersion');
+            if (!user || version !== (user.sessionVersion ?? 0) || (requireAdmin && !user.isAdmin)) {
+                return res.status(requireAdmin ? 403 : 401).json({ message: 'Unauthorized: Session or permissions are no longer valid.' });
+            }
+            req.user = user;
+            req.adminAction = requireAdmin;
+            next();
+        } catch (error) {
+            next(error);
+        }
+    };
 }
 
-async function adminAuth(req, res, next) {
-    const token = req.cookies.jwt;
-    if (!token) {
-        return res.status(401).json({ message: 'Unauthorized: Missing token.' });
-    }
-    try {
-        const decoded = jwt.verify(token, JWT_SECRET);
-        if (!getDbStatus()) {
-            return res.status(503).json({ message: 'Database not connected' });
-        }
-        const user = await User.findById(decoded.userId);
-        if (!user || !user.isAdmin) {
-            return res.status(403).json({ message: 'Forbidden: Admin access required.' });
-        }
-        req.user = user;
-        next();
-    } catch (err) {
-        return res.status(403).json({ message: 'Forbidden: Invalid token or not admin.' });
-    }
-}
+const auth = authorize(false);
+const adminAuth = authorize(true);
 
 function csrfSecretMiddleware(req, res, next) {
-    let secret = req.cookies['csrf-secret'];
+    let secret = req.cookies?.['csrf-secret'];
     if (!secret) {
         secret = csrfTokens.secretSync();
         const isProduction = process.env.NODE_ENV === 'production';
@@ -73,7 +66,7 @@ function csrfProtection(req, res, next) {
         return next();
     }
     const token = req.headers['x-csrf-token'] || req.body?._csrf;
-    if (!token || !csrfTokens.verify(req.csrfSecret, token)) {
+    if (typeof token !== 'string' || token.length > 128 || !csrfTokens.verify(req.csrfSecret, token)) {
         return res.status(403).json({ message: 'Invalid CSRF token' });
     }
     next();
@@ -85,7 +78,7 @@ function sanitizeInput(req, res, next) {
         if (typeof obj !== 'object' || obj === null) {
             return obj;
         }
-        for (const key in obj) {
+        for (const key of Object.keys(obj)) {
             if (skipFields.includes(key)) {
                 continue;
             }

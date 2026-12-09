@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const cron = require('node-cron');
 const { EJSON } = mongoose.mongo.BSON;
+const backupFilename = /^backup-[a-z\d][a-z\d-]{0,80}\.json$/i;
 
 class DatabaseBackup {
     constructor() {
@@ -12,8 +13,18 @@ class DatabaseBackup {
 
     // Create backup directory if it doesn't exist
     ensureBackupDir() {
-        if (!fs.existsSync(this.backupDir)) {
-            fs.mkdirSync(this.backupDir, { recursive: true });
+        fs.mkdirSync(this.backupDir, { recursive: true, mode: 0o700 });
+        if (!fs.lstatSync(this.backupDir).isDirectory()) throw new Error('Backup directory is unavailable.');
+    }
+
+    getBackupPath(filename) {
+        if (!backupFilename.test(filename)) return null;
+        try {
+            if (!fs.lstatSync(this.backupDir).isDirectory()) return null;
+            const filepath = path.join(this.backupDir, filename);
+            return fs.lstatSync(filepath).isFile() ? filepath : null;
+        } catch {
+            return null;
         }
     }
 
@@ -47,17 +58,16 @@ class DatabaseBackup {
             }
 
             // Write to file
-            fs.writeFileSync(filepath, EJSON.stringify(backupData, null, 2));
+            fs.writeFileSync(filepath, EJSON.stringify(backupData, null, 2), { mode: 0o600, flag: 'wx' });
 
             console.log(`[BACKUP] ✅ Database backup created: ${filename}`);
-            console.log(`[BACKUP] 📁 Location: ${filepath}`);
 
             // Clean up old backups
             await this.cleanOldBackups();
 
             return { success: true, filename, filepath };
         } catch (error) {
-            console.error('[BACKUP] ❌ Backup failed:', error.message);
+            console.error('[BACKUP] Export failed.');
             return { success: false, error: error.message };
         }
     }
@@ -66,7 +76,7 @@ class DatabaseBackup {
     async cleanOldBackups() { // eslint-disable-line require-await
         try {
             const files = fs.readdirSync(this.backupDir)
-                .filter(file => file.startsWith('backup-') && file.endsWith('.json'))
+                .filter(file => this.getBackupPath(file))
                 .map(file => ({
                     name: file,
                     path: path.join(this.backupDir, file),
@@ -83,25 +93,26 @@ class DatabaseBackup {
                 }
             }
         } catch (error) {
-            console.error('[BACKUP] ⚠️  Error cleaning old backups:', error.message);
+            console.error('[BACKUP] Retention cleanup failed.');
         }
     }
 
     // Restore database from backup
     async restoreDatabase(filename) {
         try {
-            const filepath = path.join(this.backupDir, filename);
-
-            if (!fs.existsSync(filepath)) {
-                throw new Error(`Backup file not found: ${filename}`);
-            }
+            const filepath = this.getBackupPath(filename);
+            if (!filepath) throw new Error('Backup file not found.');
 
             const serialized = fs.readFileSync(filepath, 'utf8');
             const metadata = JSON.parse(serialized);
             const backupData = metadata.format === 'mongodb-ejson' ? EJSON.deserialize(metadata) : metadata;
+            const collections = Object.entries(backupData.collections || {});
+            if (!collections.length || collections.some(([name, data]) => !name || !Array.isArray(data))) {
+                throw new Error('Backup format is invalid.');
+            }
 
             // Restore each collection
-            for (const [collectionName, data] of Object.entries(backupData.collections)) {
+            for (const [collectionName, data] of collections) {
                 if (data.length > 0) {
                     // Drop existing collection
                     await mongoose.connection.db.dropCollection(collectionName).catch(() => {});
@@ -115,7 +126,7 @@ class DatabaseBackup {
             console.log(`[RESTORE] ✅ Database restored from: ${filename}`);
             return { success: true, filename };
         } catch (error) {
-            console.error('[RESTORE] ❌ Restore failed:', error.message);
+            console.error('[RESTORE] Restore failed.');
             return { success: false, error: error.message };
         }
     }
@@ -125,7 +136,7 @@ class DatabaseBackup {
         try {
             this.ensureBackupDir();
             const files = fs.readdirSync(this.backupDir)
-                .filter(file => file.startsWith('backup-') && file.endsWith('.json'))
+                .filter(file => this.getBackupPath(file))
                 .map(file => {
                     const stats = fs.statSync(path.join(this.backupDir, file));
                     return {
@@ -138,7 +149,7 @@ class DatabaseBackup {
 
             return files;
         } catch (error) {
-            console.error('[BACKUP] Error listing backups:', error.message);
+            console.error('[BACKUP] Could not list backups.');
             return [];
         }
     }

@@ -1,3 +1,9 @@
+/**
+ * @jest-environment ./__tests__/support/local-mongo-environment.js
+ */
+
+jest.mock('mongoose', () => global.nativeMongoose || jest.requireActual('mongoose'));
+
 const express = require('express');
 const cookieParser = require('cookie-parser');
 const mongoose = require('mongoose');
@@ -7,7 +13,7 @@ const jwt = require('jsonwebtoken');
 process.env.JWT_SECRET = 'mcqlala-local-smoke-secret';
 
 const { MCQ, Subject, User, Attempt, Score } = require('../models');
-const { connectDB } = require('../config/database');
+const { connectDB, getDbStatus } = require('../config/database');
 const { csrfSecretMiddleware, csrfProtection, csrfTokens, sanitizeInput } = require('../middleware/auth');
 const attemptRouter = require('../routes/attempts');
 const discoveryRouter = require('../routes/discovery');
@@ -49,6 +55,7 @@ const mongoUri = process.env.MCQLALA_TEST_MONGO_URI;
         process.env.MONGODB_URI = `${mongoUri}/mcqlala_fixture_${new mongoose.Types.ObjectId()}?serverSelectionTimeoutMS=3000`;
         process.env.CUSTOM_TESTS_ENABLED = 'true';
         await connectDB();
+        if (!getDbStatus()) throw new Error('The local MongoDB fixture could not initialize.');
         await Promise.all([MCQ.init(), Attempt.init(), User.init(), Score.init()]);
         [member, anotherMember, admin] = await User.create([
             { username: 'learner', email: 'learner@example.test', password: 'fixture' },

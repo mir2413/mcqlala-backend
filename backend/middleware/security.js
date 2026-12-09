@@ -1,9 +1,9 @@
 const helmet = require('helmet');
+const { createHash, randomBytes } = require('node:crypto');
 
 function securityHeaders(req, res, next) {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-XSS-Protection', '1; mode=block');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()');
     res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
@@ -12,7 +12,7 @@ function securityHeaders(req, res, next) {
 }
 
 function apiCacheControl(req, res, next) {
-    if (req.path.startsWith('/api/')) {
+    if (/^\/api(?:\/|$)/i.test(req.path)) {
         res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
         res.set('Pragma', 'no-cache');
         res.set('Expires', '0');
@@ -22,7 +22,7 @@ function apiCacheControl(req, res, next) {
 }
 
 function nonceGenerator(req, res, next) {
-    res.locals.nonce = require('crypto').randomBytes(16).toString('base64');
+    res.locals.nonce = randomBytes(16).toString('base64');
     next();
 }
 
@@ -44,7 +44,7 @@ function helmetMiddleware(req, res, next) {
         crossOriginEmbedderPolicy: false,
         crossOriginOpenerPolicy: false,
         crossOriginResourcePolicy: false,
-        hsts: process.env.NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
+        hsts: process.env.NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true } : false,
         xContentTypeOptions: false,
         referrerPolicy: false,
         xFrameOptions: false,
@@ -56,9 +56,10 @@ function helmetMiddleware(req, res, next) {
 
 function sensitiveFileBlock(req, res, next) {
     const forbiddenPatterns = ['/server.js', '/database.json', '/.env', '/migrate.js', '/package.json', '/package-lock.json', '/TODO.md', '/.gitignore', '/.env.example'];
-    const forbiddenDirs = ['/backups', '/config', '/utils', '/__tests__', '/middleware'];
-    if (forbiddenPatterns.includes(req.path) || forbiddenDirs.some(d => req.path.startsWith(d + '/') || req.path === d)) {
-        console.warn(`[SECURITY] Blocked access to sensitive file: ${req.path} from ${req.ip}`);
+    const forbiddenDirs = ['/backups', '/config', '/utils', '/__tests__', '/middleware', '/.git'];
+    const requestPath = req.path.toLowerCase();
+    if (forbiddenPatterns.some(value => value.toLowerCase() === requestPath) ||
+        forbiddenDirs.some(dir => requestPath === dir || requestPath.startsWith(dir + '/'))) {
         return res.status(403).json({ message: 'Forbidden' });
     }
     next();
@@ -68,22 +69,28 @@ function securityLogger(req, res, next) {
     const startTime = Date.now();
     res.on('finish', () => {
         const duration = Date.now() - startTime;
-        if (res.statusCode === 401 || res.statusCode === 403) {
-            console.warn(`[SECURITY] ${res.statusCode} - ${req.method} ${req.path} - IP: ${req.ip}`);
+        const event = { method: req.method, route: req.route?.path || 'unmatched', status: res.statusCode };
+        if (req.adminAction && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+            const actor = createHash('sha256').update(String(req.user._id)).digest('hex').slice(0, 16);
+            console.info(JSON.stringify({ type: 'admin-write', ...event, actor }));
         }
-        if (res.statusCode >= 500) {
-            console.error(`[ERROR] ${res.statusCode} - ${req.method} ${req.path} - IP: ${req.ip}`);
-        }
+        if ([401, 403, 429].includes(res.statusCode)) console.warn(JSON.stringify({ type: 'access-denied', ...event }));
+        if (res.statusCode >= 500) console.error(JSON.stringify({ type: 'server-error', ...event }));
         if (duration > 1000) {
-            console.warn(`[PERFORMANCE] Slow request: ${req.method} ${req.path} - ${duration}ms`);
+            console.warn(JSON.stringify({ type: 'slow-request', ...event, duration }));
         }
     });
     next();
 }
 
 function errorHandler(err, req, res, next) {
-    console.error('[SERVER ERROR]', err.message);
-    res.status(500).json({ message: 'Internal server error' });
+    if (res.headersSent) return next(err);
+    const messages = new Map([
+        [400, 'Invalid request.'], [403, 'Request forbidden.'], [404, 'Resource not found.'],
+        [413, 'Request is too large.'], [415, 'Unsupported content type.'], [429, 'Too many requests.']
+    ]);
+    const status = messages.has(err.status) ? err.status : 500;
+    return res.status(status).json({ message: messages.get(status) || 'Internal server error' });
 }
 
 module.exports = { securityHeaders, apiCacheControl, nonceGenerator, helmetMiddleware, sensitiveFileBlock, securityLogger, errorHandler };

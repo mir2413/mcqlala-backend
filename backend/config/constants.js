@@ -1,11 +1,20 @@
 const path = require('path');
 
 const allowedOrigins = [
-    'http://localhost:3000',
-    'http://localhost:3004',
     'https://mcqlala.in',
     'https://www.mcqlala.in'
 ];
+if (process.env.NODE_ENV !== 'production') {
+    allowedOrigins.push('http://localhost:3000', 'http://localhost:3004');
+}
+
+const renderUrl = process.env.RENDER_EXTERNAL_URL;
+if (renderUrl && URL.canParse(renderUrl)) {
+    const { protocol, origin } = new URL(renderUrl);
+    if (protocol === 'https:' && !allowedOrigins.includes(origin)) {
+        allowedOrigins.push(origin);
+    }
+}
 
 if (process.env.CORS_ORIGIN) {
     process.env.CORS_ORIGIN.split(',').forEach(origin => {

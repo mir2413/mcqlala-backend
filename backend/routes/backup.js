@@ -1,7 +1,5 @@
 const express = require('express');
 const router = express.Router();
-const path = require('path');
-const fs = require('fs');
 const DatabaseBackup = require('../backup');
 const { adminAuth } = require('../middleware/auth');
 const { getDbStatus } = require('../config/database');
@@ -15,13 +13,12 @@ router.post('/create', adminAuth, async (req, res) => {
     try {
         const result = await backupManager.exportDatabase();
         if (result.success) {
-            console.log(`[BACKUP] Admin ${req.user.username} created backup: ${result.filename}`);
             res.json({ message: 'Backup created successfully', filename: result.filename });
         } else {
-            res.status(500).json({ message: 'Backup failed', error: result.error });
+            res.status(500).json({ message: 'Backup failed.' });
         }
     } catch (err) {
-        res.status(500).json({ message: 'Backup failed', error: err.message });
+        res.status(500).json({ message: 'Backup failed.' });
     }
 });
 
@@ -31,20 +28,20 @@ router.get('/list', adminAuth, (req, res) => {
 });
 
 router.post('/restore/:filename', adminAuth, async (req, res) => {
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DATABASE_RESTORE !== 'true') {
+        return res.status(403).json({ message: 'Database restore is disabled outside a recovery window.' });
+    }
     if (!getDbStatus()) {
         return res.status(503).json({ message: 'Database not connected' });
     }
     try {
-        const safeFilename = path.basename(req.params.filename);
-        if (!safeFilename.match(/^backup-.*\.json$/)) {
-            return res.status(400).json({ message: 'Invalid backup filename.' });
-        }
-        const result = await backupManager.restoreDatabase(safeFilename);
+        const filename = req.params.filename;
+        if (!backupManager.getBackupPath(filename)) return res.status(404).json({ message: 'Backup file not found.' });
+        const result = await backupManager.restoreDatabase(filename);
         if (result.success) {
-            console.log(`[BACKUP] Admin ${req.user.username} restored from: ${safeFilename}`);
-            res.json({ message: 'Database restored successfully', filename: safeFilename });
+            res.json({ message: 'Database restored successfully', filename });
         } else {
-            res.status(500).json({ message: 'Restore failed', error: result.error });
+            res.status(500).json({ message: 'Restore failed.' });
         }
     } catch (err) {
         res.status(500).json({ message: 'Restore failed.' });
@@ -52,16 +49,9 @@ router.post('/restore/:filename', adminAuth, async (req, res) => {
 });
 
 router.get('/download/:filename', adminAuth, (req, res) => {
-    const safeFilename = path.basename(req.params.filename);
-    if (!safeFilename.match(/^backup-.*\.json$/)) {
-        return res.status(400).json({ message: 'Invalid backup filename.' });
-    }
-    const filepath = path.join(__dirname, '..', '..', 'backups', safeFilename);
-    if (fs.existsSync(filepath)) {
-        res.download(filepath);
-    } else {
-        res.status(404).json({ message: 'Backup file not found' });
-    }
+    const filepath = backupManager.getBackupPath(req.params.filename);
+    if (!filepath) return res.status(404).json({ message: 'Backup file not found.' });
+    return res.download(filepath, { cacheControl: false });
 });
 
 module.exports = router;

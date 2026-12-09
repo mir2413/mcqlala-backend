@@ -19,24 +19,20 @@ const { connectDB, getDbStatus } = require('./config/database');
 const { allowedOrigins } = require('./config/constants');
 const { securityHeaders, apiCacheControl, sensitiveFileBlock, securityLogger, errorHandler, nonceGenerator, helmetMiddleware } = require('./middleware/security');
 const { csrfSecretMiddleware, csrfProtection, sanitizeInput } = require('./middleware/auth');
-const { limiter, loginLimiter } = require('./middleware/rateLimiter');
+const { limiter, proxyHops } = require('./middleware/rateLimiter');
 
 const app = express();
 const PORT = process.env.PORT || 3004;
+app.set('trust proxy', proxyHops(process.env.TRUST_PROXY_HOPS));
 
 connectDB();
 
 app.use(securityHeaders);
 app.use(nonceGenerator);
 app.use(helmetMiddleware);
-app.use(compression());
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
-app.use(cookieParser());
-app.use(csrfSecretMiddleware);
-app.use(csrfProtection);
-app.use(sanitizeInput);
 app.use(apiCacheControl);
+app.use(securityLogger);
+app.use(compression());
 
 const cors = require('cors');
 app.use(cors({
@@ -45,7 +41,9 @@ app.use(cors({
         if (allowedOrigins.includes(origin)) {
             callback(null, true);
         } else {
-            callback(new Error('Not allowed by CORS'));
+            const error = new Error('Origin is not allowed.');
+            error.status = 403;
+            callback(error);
         }
     },
     credentials: true,
@@ -53,19 +51,22 @@ app.use(cors({
     allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'X-User-ID']
 }));
 
-app.use((req, res, next) => {
-    const protectedRoutes = ['/api/mcqs', '/api/attempts', '/api/subjects', '/api/users', '/api/contact', '/api/pdfs', '/api/navitems', '/api/settings', '/api/scores', '/api/badges'];
-    const isProtected = protectedRoutes.some(r => req.path.startsWith(r)) && req.method !== 'GET';
-    const isLoginRegister = req.path.includes('/users/login') || req.path.includes('/users/register');
-    if (isProtected && !isLoginRegister) {
-        limiter(req, res, next);
-    } else {
-        next();
-    }
+const limitedWrites = ['/api/mcqs', '/api/attempts', '/api/subjects', '/api/users', '/api/contact',
+    '/api/pdfs', '/api/navitems', '/api/settings', '/api/scores', '/api/badges', '/api/visitors',
+    '/api/backup', '/api/verify-mcqs'];
+app.use(limitedWrites, (req, res, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+    return limiter(req, res, next);
 });
-
-app.use('/api/users/login', loginLimiter);
-app.use('/api/users/register', loginLimiter);
+app.use('/api/discovery/questions', limiter);
+app.use(['/api/users', '/api/contact', '/api/visitors'], express.json({ limit: '16kb' }),
+    express.urlencoded({ extended: false, limit: '16kb' }));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(cookieParser());
+app.use(csrfSecretMiddleware);
+app.use(csrfProtection);
+app.use(sanitizeInput);
 
 app.get('/index.html', (req, res) => res.redirect(301, '/'));
 app.get('/subjects.html', (req, res) => res.redirect(301, '/subjects'));
@@ -76,7 +77,12 @@ app.use(['/attempt.html', '/learning.html'], (req, res, next) => {
     res.set({ 'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store' });
     next();
 });
+app.use('/reset-password.html', (req, res, next) => {
+    res.set({ 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' });
+    next();
+});
 
+app.use(sensitiveFileBlock);
 app.use(express.static(path.join(__dirname, '..', 'frontend'), {
     maxAge: '1h',
     setHeaders: (res, filePath) => {
@@ -86,10 +92,9 @@ app.use(express.static(path.join(__dirname, '..', 'frontend'), {
         if (filePath.endsWith('.js')) {
             res.setHeader('Cache-Control', 'public, max-age=31536000');
         }
-    }
+    },
+    dotfiles: 'ignore'
 }));
-
-app.use(sensitiveFileBlock);
 
 app.get('/api/csrf-token', (req, res) => {
     const Tokens = require('csrf');
@@ -101,7 +106,6 @@ app.use('/api', require('./routes/auth'));
 app.use('/api/subjects', require('./routes/subjects'));
 app.use('/api/mcqs', require('./routes/mcqs'));
 app.use('/api/attempts', require('./routes/attempts'));
-app.use('/api/discovery/questions', limiter);
 app.use(require('./routes/discovery'));
 app.use('/api', require('./routes/scores'));
 app.use('/api/contact', require('./routes/contact'));
@@ -126,20 +130,6 @@ app.get('/api/stats', async (req, res) => {
         res.json({ totalMCQs, totalSubjects, totalUsers, totalScores });
     } catch (err) {
         res.status(500).json({ message: 'Failed to fetch stats.' });
-    }
-});
-
-app.get('/api/leaderboard/:topic', async (req, res) => {
-    if (!getDbStatus()) return res.status(503).json({ error: 'Database not connected' });
-    try {
-        const { Score } = require('./models');
-        const leaderboard = await Score.find({ topic: req.params.topic })
-            .sort({ percentage: -1, createdAt: 1 })
-            .limit(20)
-            .select('username percentage score totalQuestions createdAt');
-        res.json(leaderboard);
-    } catch (err) {
-        res.status(500).json({ message: 'Failed to fetch leaderboard.' });
     }
 });
 
@@ -212,7 +202,6 @@ app.get('*', (req, res) => {
     res.status(404).type('text').send('Page not found.');
 });
 
-app.use(securityLogger);
 app.use(errorHandler);
 
 process.on('unhandledRejection', (reason, promise) => {

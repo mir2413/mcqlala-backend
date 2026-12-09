@@ -20,7 +20,7 @@ function requireDatabase(req, res, next) {
 }
 
 function legacyFilePath(filename) {
-    if (!filename || filename === '.' || filename === '..' || filename !== path.win32.basename(filename)) return null;
+    if (!filename || filename === '.' || filename === '..' || /[:\0]/.test(filename) || filename !== path.win32.basename(filename)) return null;
     return path.join(pdfStorageDir, filename);
 }
 
@@ -49,6 +49,9 @@ router.get('/file/:id', pdfId, requireDatabase, async (req, res, next) => {
         if (!pdf) return res.status(404).json({ message: 'PDF not found' });
         const filePath = legacyFilePath(pdf.filename);
         if (!pdf.data?.length && !filePath) return res.status(404).json({ message: 'PDF file not found' });
+        if (!pdf.data?.length && !await fs.lstat(filePath).then(file => file.isFile(), () => false)) {
+            return res.status(404).json({ message: 'PDF file not found' });
+        }
 
         res.attachment(pdf.name || 'document.pdf').type('application/pdf');
         res.set('Content-Disposition', res.get('Content-Disposition').replace(/^attachment/, 'inline'));
@@ -117,12 +120,13 @@ router.post('/migrate', adminAuth, requireDatabase, async (req, res) => {
         for await (const pdf of PDF.find(onDisk).select('filename').cursor()) {
             try {
                 const filePath = legacyFilePath(pdf.filename);
-                if (!filePath || (await fs.stat(filePath)).size > maxPdfSize) {
+                const file = filePath && await fs.lstat(filePath);
+                if (!file || !file.isFile() || file.size > maxPdfSize) {
                     errors++;
                     continue;
                 }
                 const data = await fs.readFile(filePath);
-                if (!data.length || data.length > maxPdfSize) {
+                if (data.toString('ascii', 0, 5) !== '%PDF-' || data.length > maxPdfSize) {
                     errors++;
                     continue;
                 }

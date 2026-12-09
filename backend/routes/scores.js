@@ -11,7 +11,7 @@ function practiceResult(score) {
     return { score: score.score, totalQuestions: score.totalQuestions, percentage: score.percentage };
 }
 
-router.post('/scores/practice', auth, async (req, res) => {
+router.post(['/scores/practice', '/scores'], auth, async (req, res) => {
     const { completionId, answers } = req.body || {};
     const validId = typeof completionId === 'string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(completionId);
     if (!validId || !Array.isArray(answers) || !answers.length || answers.length > 5000 ||
@@ -46,45 +46,11 @@ router.post('/scores/practice', auth, async (req, res) => {
             examMode: topicPracticeMode
         };
         const saved = await Score.findOneAndUpdate({ practiceKey }, { $setOnInsert: record }, {
-            upsert: true, new: true, runValidators: true
+            upsert: true, returnDocument: 'after', runValidators: true
         }).lean();
         res.json(practiceResult(saved));
     } catch (error) {
         res.status(500).json({ message: 'Could not save your quiz. You can submit it again.' });
-    }
-});
-
-router.post('/scores', auth, async (req, res) => {
-    const { topic, score, totalQuestions, percentage } = req.body;
-    if (topic === undefined || score === undefined || totalQuestions === undefined || percentage === undefined) {
-        return res.status(400).json({ message: 'Missing required score fields.' });
-    }
-    if (typeof score !== 'number' || typeof totalQuestions !== 'number' || typeof percentage !== 'number') {
-        return res.status(400).json({ message: 'Invalid score data types.' });
-    }
-    if (score < 0 || totalQuestions < 0 || percentage < 0 || percentage > 100) {
-        return res.status(400).json({ message: 'Invalid score values.' });
-    }
-    if (!getDbStatus()) {
-        return res.status(503).json({ message: 'Database not connected' });
-    }
-
-    try {
-        const scoreData = await Score.create({
-            userId: req.user._id.toString(),
-            username: req.user.username,
-            topic: String(topic).substring(0, 200),
-            category: String(req.body.category || '').substring(0, 200),
-            score,
-            totalQuestions,
-            percentage,
-            answers: Array.isArray(req.body.answers) ? req.body.answers.slice(0, 1000) : [],
-            timeTaken: typeof req.body.timeTaken === 'number' ? req.body.timeTaken : null,
-            examMode: String(req.body.examMode || 'none').substring(0, 50)
-        });
-        res.json(scoreData);
-    } catch (err) {
-        res.status(500).json({ message: 'Failed to save score.' });
     }
 });
 
@@ -147,7 +113,7 @@ router.get('/leaderboard/:topic', async (req, res) => {
         return res.json([]);
     }
     try {
-        const topic = decodeURIComponent(req.params.topic);
+        const topic = req.params.topic;
         const topicScores = await Score.find({ topic, examMode: { $ne: topicPracticeMode } })
             .sort({ percentage: -1 }).limit(10)
             .select('username score totalQuestions percentage createdAt');

@@ -15,7 +15,7 @@ router.get('/', async (req, res) => {
         const subjects = await Subject.find();
         res.json(subjects);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ message: 'Could not load subjects.' });
     }
 });
 
@@ -139,7 +139,7 @@ router.get('/:id', async (req, res) => {
         }
         res.json(subject);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ message: 'Could not load the subject.' });
     }
 });
 
@@ -241,7 +241,7 @@ router.put('/:subjectId/topics/:topicId', adminAuth, async (req, res) => {
         await subject.save();
         res.json(topic);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ message: 'Could not update the topic.' });
     }
 });
 
@@ -305,7 +305,7 @@ router.delete('/:subjectId/topics/:topicId', adminAuth, async (req, res) => {
         await subject.save();
         res.json({ message: 'Topic deleted' });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ message: 'Could not delete the topic.' });
     }
 });
 
